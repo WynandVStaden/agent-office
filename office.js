@@ -79,9 +79,10 @@ const settle = (m, state, note) => {
   if (m.key) attempt(() => fs.rmdirSync(at("inbox", m.key)));   // only when empty: the hook then has less to look at
 };
 
+const DELEGATE = "\n\n(Sent to the whole project. Do this yourself, or give it to one of your agents.)";
 const fileOf = (m) => at("inbox", m.key, m.id + ".json");
 // put it in the inbox (a run that has no session yet gets it as soon as it has one)
-function put(m, key) { m.key = key; if (key) C.writeAtomic(fileOf(m), { id: m.id, text: m.text, at: m.at }); }
+function put(m, key) { m.key = key; if (key) C.writeAtomic(fileOf(m), { id: m.id, text: m.text + (m.to.kind === "project" ? DELEGATE : ""), at: m.at }); }
 // take it back out: true when no hook has it, so it is ours to hand over in another way
 function take(m) {
   if (!m.key || gone(fileOf(m))) return true;
@@ -115,6 +116,14 @@ function add(w, to, text, group) {
   put(m, w.key); messages().push(m); return m;
 }
 
+// The lead that can take a message for a project now: at work, not on a break, with the hook that brings messages. An idle
+// session cannot be woken, so it does not count. With several, the one that was busy last.
+function leadFor(project) {
+  if (!hooked()) return null;
+  return T().view().leads.filter((l) => l.project === project && l.state === "working" && l.canMessage && !l.break).sort((a, b) => (T().leads.get(b.id) || {}).mtime - (T().leads.get(a.id) || {}).mtime)
+    .map((l) => who(l.id)).find((w) => w && !w.fired && !w.left && w.key && waiting(w.id).length < MAX_WAITING) || null;
+}
+
 async function message(body) {
   const to = isMap(body.to) ? body.to : {}, text = typeof body.text === "string" ? body.text.replace(/\r\n?/g, "\n").replace(/[\0-\x08\x0b-\x1f\x7f]/g, "").trim() : "";
   if (!text || text.length > MAX_TEXT) return no(400, `a message has 1-${MAX_TEXT} characters`);
@@ -132,9 +141,14 @@ async function message(body) {
     if (w.left) { await flush(w.id); if (m.state === "failed") return no(500, m.note); }
     return sent([m]);
   }
-  if (to.kind !== "section" && to.kind !== "new") return no(400, "unknown receiver");
+  if (to.kind === "project") {                                        // only a project was picked: its lead takes it, or somebody new
+    if (typeof to.project !== "string" || !to.project) return no(400, "project required");
+    const w = leadFor(to.project); if (w) return sent([add(w, { kind: "project", project: realProject(to.project) }, text)]);
+    const a = T().blank("new", {}); Object.assign(a, { name: "", task: text, project: realProject(to.project) }); Roles.classify(a);
+    to.dept = Roles.isDept(a.dept, a.project) ? a.dept : "general";
+  } else if (to.kind !== "section" && to.kind !== "new") return no(400, "unknown receiver");
   if (typeof to.project !== "string" || !to.project || typeof to.dept !== "string") return no(400, "project and section required");
-  const place = { kind: to.kind, project: realProject(to.project), dept: to.dept };
+  const place = { kind: to.kind === "project" ? "new" : to.kind, project: realProject(to.project), dept: to.dept };
   if (to.kind === "section") {
     const there = working(to.project, to.dept); if (!there.length) return no(409, "nobody is working in that section", { canHire: true });
     const free = there.filter((w) => waiting(w.id).length < MAX_WAITING); if (!free.length) return no(429, "they have enough unread messages");
@@ -241,6 +255,64 @@ function changeSection(body) {
   const c = Roles.cleanSection(want, old); if (!c.ok) return no(400, c.error);
   return store(old ? all.map((x) => (x === old ? c.section : x)) : [...all, c.section], { id: c.section.id });
 }
+
+// ---------- floors opened from the page ("New project") ----------
+// projects.json: [{ cwd, at }]. A new project is a folder: made here, or one that is already there. The floor
+// stays with nobody on it, and people can be hired there. Closing a floor never touches the folder.
+const MAX_FLOORS = 40, FOLDER = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,59}$/u;
+const userHome = () => attempt(() => fs.realpathSync.native(os.homedir()), os.homedir());
+const isDir = (d) => attempt(() => fs.statSync(d).isDirectory(), false);
+const floorList = () => read("projects.json", Array.isArray, []).filter((x) => isMap(x) && typeof x.cwd === "string");
+const floors = () => floorList().map((x) => x.cwd).filter(isDir);
+// only folders of the user's own: inside the home folder, nothing hidden and not the Library
+function ownFolder(dir, home) {
+  const rel = path.relative(home, dir), parts = rel.split(path.sep);
+  return !path.isAbsolute(rel) && !parts.some((x) => x.startsWith(".")) && parts[0].toLowerCase() !== "library";
+}
+// where new projects go unless the user says otherwise: beside the last one opened here, else where most projects are
+function projectHome() {
+  const home = userHome(), last = floorList().filter((x) => isDir(path.dirname(x.cwd))).pop(); if (last) return path.dirname(last.cwd);
+  const n = new Map();
+  for (const cwd of T().projectCwds().values()) { const up = path.dirname(attempt(() => fs.realpathSync.native(cwd), cwd)); if (up !== home && ownFolder(up, home) && isDir(up)) n.set(up, (n.get(up) || 0) + 1); }
+  return [...n].sort((a, b) => b[1] - a[1]).map(([d]) => d)[0] || path.join(home, "Projects");
+}
+const tilde = (d) => { const home = userHome(); return d === home ? "~" : d.startsWith(home + path.sep) ? "~" + d.slice(home.length) : d; };
+const project = (body) => locked("projects.json", () => changeProject(body));
+function changeProject(body) {
+  const all = floorList(), store = (next) => write("projects.json", next);
+  if (body.op === "remove") {
+    const name = realProject(String(body.project || "")), keep = all.filter((x) => T().projectOf(x.cwd) !== name);
+    if (keep.length === all.length) return no(404, "no such floor");
+    try { store(keep); } catch (e) { return no(500, "could not save: " + (e.code || e.message)); }
+    return ok({ project: body.project });
+  }
+  if (body.op !== "add") return no(400, "unknown op");
+  const name = typeof body.name === "string" ? body.name.trim() : "", where = typeof body.where === "string" ? body.where.trim() : "";
+  if (!FOLDER.test(name) || /[. ]$/.test(name)) return no(400, "Use letters, digits, spaces, dots and dashes in the name (60 at most).");
+  const home = userHome(), usual = projectHome(); let up = where ? where.replace(/^~(?=$|[\\/])/, home) : usual;
+  if (!path.isAbsolute(up)) return no(400, "Write the folder from the start, like ~/Projects.");
+  up = path.resolve(up);
+  if (!isDir(up) && up !== usual) return no(400, "There is no folder " + (where || tilde(up)) + ".");
+  let made = false, dir;
+  try {
+    if (!isDir(up)) { if (!ownFolder(up, home)) return no(400, "Pick a folder inside your home folder."); fs.mkdirSync(up, { recursive: true }); }
+    up = fs.realpathSync.native(up); dir = path.join(up, name);
+    if (!ownFolder(dir, home)) return no(400, "Pick a folder inside your home folder.");
+    if (!fs.existsSync(dir)) {
+      if (all.length >= MAX_FLOORS) return no(409, `at most ${MAX_FLOORS} floors of your own`);
+      fs.mkdirSync(dir); made = true;
+    }
+    dir = fs.realpathSync.native(dir);                              // a link may lead elsewhere; also the name as it is on disk
+    if (!isDir(dir)) return no(409, "There is a file with that name, not a folder.");
+    if (!ownFolder(dir, home)) return no(400, "Pick a folder inside your home folder.");
+    if (!all.some((x) => x.cwd === dir)) {
+      if (all.length >= MAX_FLOORS) return no(409, `at most ${MAX_FLOORS} floors of your own`);
+      store([...all, { cwd: dir, at: Date.now() }]);
+    }
+  } catch (e) { if (made) attempt(() => fs.rmdirSync(path.join(up, name)), 0); return no(500, "could not make the folder: " + (e.code || e.message)); }
+  return ok({ project: T().projectShown(dir), made });
+}
+
 let shownSections = null;
 function loadSections() { const all = sections(); if (all === shownSections) return false; shownSections = all; Roles.setSections(all); return true; }
 
@@ -255,7 +327,7 @@ function hooked() {
   return (hookOn = o.disableAllHooks !== true && Array.isArray(groups) && groups.some((g) => g && Array.isArray(g.hooks) && g.hooks.some((h) => h && /office-hook\.js["']?\s+--agent-office\s*$/.test(String(h.command)))));
 }
 // what view() adds (transcripts.js hides names and texts under --private)
-const office = () => ({ messages: messages().slice(-SHOWN).map(({ key, held, ...m }) => m), hooks: { messages: hooked() } });
+const office = () => ({ messages: messages().slice(-SHOWN).map(({ key, held, ...m }) => m), hooks: { messages: hooked() }, projectHome: T().config.private ? "" : tilde(projectHome()) });
 
 // files nobody came for within a day
 function sweep(now) {
@@ -271,6 +343,6 @@ function poll(now = Date.now()) {
   return a || b || c || d;
 }
 // Called once at start, after control.js has its transcripts. Reads and writes nothing by itself.
-function configure() { T().configure({ breakOf, office }); }
+function configure() { T().configure({ breakOf, office, floors }); }
 
-module.exports = { configure, poll, message, break: takeBreak, section, breakOf, office, hooked, MAX_TEXT };
+module.exports = { configure, poll, message, break: takeBreak, section, project, breakOf, office, hooked, MAX_TEXT };

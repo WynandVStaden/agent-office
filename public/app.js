@@ -10,13 +10,13 @@ import * as A from "./art.js";
 import * as S from "./sprites.js";
 import * as LG from "./sprites/lounge.js";
 import { setSections, DEPTS } from "./kinds.js";
-import { st, $, cv, ctx, still, workers, routes, papers, linkLog, names, easeOutCubic, easeInOutSine, clamp01, clock, kind, color, doing, clip, isLead, leadIn, leadOf, projectName } from "./state.js";
+import { st, $, cv, ctx, still, workers, routes, papers, linkLog, names, easeOutCubic, easeInOutSine, clamp01, clock, kind, color, doing, clip, isLead, leadIn, leadOf, projectName, resting, ownFloors } from "./state.js";
 import { FLY, MIX, spot, fxFor, doorOpen, drawerOpen, mixK, flashOf, step, syncWorkers, calmDown } from "./motion.js";
 import * as LFX from "./linkfx.js";
 import * as FX from "./fx.js";
 const { leadFloor, ingestLinks, lineAge, drawLinks, drawCarried, drawFlights } = LFX;
 import { stats, side, pick, pickSection } from "./panel.js";
-import { setFocus, initControls, projects } from "./controls.js";
+import { setFocus, initControls, projects, floorsInView, pagerUi } from "./controls.js";
 import { syncLife, stepLife, lifeItems, loungeAt, loungeWorkers, pastime, drawLifeUnder, drawLifeOver } from "./life.js";
 import { initCommand } from "./command.js";
 import { initMixer } from "./mixer.js";
@@ -28,6 +28,7 @@ const CALM_FPS = 10, VOID = "#080c13", FOCUS_T = 0.45;
 // W x H: the canvas; VIEW_H: the part of it on screen. A floor plan taller than the window scrolls
 // (the #plan box) instead of being cut off; the canvas is then taller than VIEW_H.
 const plan = $("plan"), SCROLL_MAX = 1.5;       // a focused floor may be this much taller than the window to reach 2x art
+let page = "", crowd = { agents: [], sections: [], floors: [] };    // what the layout gets: everybody, or only the floors on the open page
 let W = 0, H = 0, VIEW_H = 0, DPR = 1, layoutKey = "", staticCv = null, laidFocus = null;
 
 
@@ -68,30 +69,37 @@ export function relayout() { layOut(); repaint(); }
 // A resized canvas is blank: fill it at once, not on the next frame, so it never flashes black
 let cleared = false;
 function repaint() { if (cleared) { cleared = false; draw(clock()); } }
+function inView() {
+  const list = projects(), shown = floorsInView(), all = shown.length === list.length || st.focus, has = (p) => all || shown.includes(p);
+  page = all ? "" : JSON.stringify(shown);
+  crowd = { agents: all ? st.data.agents : st.data.agents.filter((a) => has(projectName(a))), sections: (st.data.sections || []).filter((s) => !s.project || has(s.project)), floors: ownFloors().filter(has) };
+}
 function layOut() {
   const top = $("bar").offsetHeight, bottom = 12;
   const fj = A.state.furniture ? A.furnitureJson() : null, art = fj ? artFromFurniture(fj) : null;   // null until the furniture has loaded
-  const key = [W, VIEW_H, DPR, top, bottom, art ? "art" : "", st.focus || "", JSON.stringify(st.data.sections || []), ...st.data.agents.map((a) => [a.id, a.project, a.dept].join("|"))].join(",");
+  const was = page; inView();
+  const key = [W, VIEW_H, DPR, top, bottom, art ? "art" : "", st.focus || "", JSON.stringify(crowd.sections), JSON.stringify(crowd.floors), page, ...crowd.agents.map((a) => [a.id, a.project, a.dept].join("|"))].join(",");
   if (key === layoutKey) return; layoutKey = key;
+  if (page !== was) st.office = { desk: 0, floors: [], byId: {} };      // another page: laid out afresh
   st.office = fitOffice({ x: 12, y: top, w: Math.max(0, W - 24), h: Math.max(0, VIEW_H - top - bottom) }, art);
   fitCanvas(Math.max(VIEW_H, Math.ceil((st.office.bottom || 0) + bottom)));
-  if (laidFocus !== st.focus) { laidFocus = st.focus; plan.scrollTop = 0; }
+  if (laidFocus !== st.focus + "|" + page) { laidFocus = st.focus + "|" + page; plan.scrollTop = 0; }
   st.sc = artScaleNow(); routes.clear(); plateRoom(); buildStatic(); markDirty();
 }
 // The office for this window. When the floors do not fit (or a focused floor would only be drawn at
 // 1x art), the lowest taller rect in which they do: the page then scrolls.
 let tall = "", crew = 0;                        // the window and head count that last needed a taller rect
 function fitOffice(rect, art) {
-  const was = st.office, sig = [rect.w, rect.h, st.focus].join(), n = st.data.agents.length;
+  const was = st.office, sig = [rect.w, rect.h, st.focus, page].join(), n = crowd.agents.length;
   const key = (o) => { tall = o.rect && o.rect.h > rect.h ? sig : ""; crew = o.sticky && tall ? Math.max(crew, n) : n; return o; };
   if (art && tall === sig && n >= crew - Math.floor(crew / 10)) {       // about as many people: it did not fit before and will not now, so nobody moves
-    const o = layoutOffice(st.data.agents, was.rect, { focus: st.focus, sections: st.data.sections, lounge: true, prev: was, art });
+    const o = layoutOffice(crowd.agents, was.rect, { focus: st.focus, sections: crowd.sections, floors: crowd.floors, lounge: true, prev: was, art });
     if (o.sticky && !o.forced && o.narrow === 1 && o.zoom >= was.zoom) return key(o);
   }
   return key(searchFit(rect, art));
 }
 function searchFit(rect, art) {
-  const prev = st.office, at = (h, p, lounge = false) => layoutOffice(st.data.agents, { ...rect, h }, { focus: st.focus, sections: st.data.sections, lounge, prev: p, art });
+  const prev = st.office, at = (h, p, lounge = false) => layoutOffice(crowd.agents, { ...rect, h }, { focus: st.focus, sections: crowd.sections, floors: crowd.floors, lounge, prev: p, art });
   const base = at(rect.h, prev, true), full = (o) => (o.lounge ? o : at(o.rect.h, null, true));   // heights are tried without the lounge, which goes below
   if (!art || !base.floors.length || rect.h < 1) return base;
   const lowest = (ok, top) => {
@@ -101,7 +109,7 @@ function searchFit(rect, art) {
     while (hi - lo > 24) { const mid = (lo + hi) >> 1, o = at(mid); if (ok(o)) { hi = mid; best = o; } else lo = mid; }
     return best;
   };
-  if (st.focus && base.zoom < 2) { const o = lowest((o) => !o.forced && o.zoom >= 2, Math.round(rect.h * SCROLL_MAX)); if (o) return full(o); }
+  if ((st.focus || (page && st.perPage === 1)) && base.zoom < 2) { const o = lowest((o) => !o.forced && o.zoom >= 2, Math.round(rect.h * SCROLL_MAX)); if (o) return full(o); }
   // (and wide enough for its signs: a narrower section's sign would run over its neighbour)
   const big = (base.forced || base.narrow < 1) && lowest((o) => !o.forced && o.narrow === 1, 12000);
   return big ? full(big) : base;
@@ -165,6 +173,7 @@ export function sync() {
   stats();                                     // the stat line can change the bar height: update it before measuring
   if (st.focus && st.focus !== LOUNGE && !projects().includes(st.focus)) setFocus(null);   // its floor emptied
   if (st.section && !DEPTS[st.section.dept]) pickSection(null);                            // removed
+  pagerUi();                                   // also before measuring
   layOut();
   syncWorkers(now, calm);
   ingestLinks(now);
@@ -175,7 +184,7 @@ export function sync() {
 
 // ---------- drawing ----------
 let drawNow = 0, artWait = true;            // artWait: an empty floor, not the old pixel art, until the Blender sheets are in
-const busyWith = (a) => (a.break?.state === "on" ? pastime(a.id) || "on a break" : doing(a));
+const busyWith = (a) => (a.break?.state === "on" ? pastime(a.id) || "on a break" : resting(a) && pastime(a.id) ? "finished, " + pastime(a.id) : doing(a));
 function glowFor(id) {
   const a = st.byId[id]; if (!a || a.state === "done") return null;
   const w = workers.get(id);

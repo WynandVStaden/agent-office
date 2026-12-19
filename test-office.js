@@ -140,6 +140,29 @@ process.on("exit", () => { for (const c of calls()) try { process.kill(c.pid, "S
   r = await C.hire({ project: "todo-app", dept: g, task: "Water them", name: "Fern" }); assert.strictEqual(r.status, 200, JSON.stringify(r)); await wait(() => shown(r.body.id)); assert.strictEqual(shown(r.body.id).dept, g);
   assert.strictEqual(O.section({ op: "remove", id: g }).status, 200); assert.notStrictEqual(shown("agent-ghi").dept, g); assert.notStrictEqual(shown(r.body.id).dept, g); tick(); assert.notStrictEqual(shown(r.body.id).dept, g); assert.deepStrictEqual(Roles.getSections(), []);
 
+  // ---- to a project: the lead when it is at work, else somebody new ----
+  assert.strictEqual(await status(O.message, { to: { kind: "project" }, text: "hi" }), 400); assert.strictEqual(await status(O.message, { to: { kind: "project", project: "nope" }, text: "hi" }), 400);
+  r = await O.message({ to: { kind: "project", project: "todo-app" }, text: "Write the docs" }); assert.strictEqual(r.status, 200, JSON.stringify(r)); assert.match(r.body.agentIds[0], /^hired-/, "no hook: somebody new"); assert.strictEqual(r.body.state, "delivered");
+  await wait(() => shown(r.body.agentIds[0])); assert.strictEqual(shown(r.body.agentIds[0]).dept, "docs"); await wait(() => run(r.body.agentIds[0]).sessionId); stop(r.body.agentIds[0]); await wait(() => run(r.body.agentIds[0]).done);
+  const CS = path.join(HOME, ".claude", "settings.json"), cfgWas = fs.existsSync(CS) ? fs.readFileSync(CS) : null; fs.writeFileSync(CS, JSON.stringify({ hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "node /x/hooks/office-hook.js --agent-office" }] }] } }));
+  Object.assign(scout, { done: false, last: Date.now() }); T.leads.get("lead:main-1").mtime = Date.now();
+  r = await O.message({ to: { kind: "project", project: "todo-app" }, text: "Ship it" }); assert.deepStrictEqual([r.body.agentIds, r.body.state], [["lead:main-1"], "waiting"]); assert.match(JSON.parse(fs.readFileSync(path.join(dir, "inbox", "main-1", r.body.ids[0] + ".json"), "utf8")).text, /^Ship it\n\n\(Sent to the whole project/); assert.strictEqual(msg(r.body.ids[0]).text, "Ship it");
+  T.leads.get("lead:main-1").mtime = Date.now() - 3600e3; r = await O.message({ to: { kind: "project", project: "todo-app" }, text: "Anything" }); assert.match(r.body.agentIds[0], /^hired-/, "an idle lead cannot be woken");
+  await wait(() => run(r.body.agentIds[0]).sessionId); stop(r.body.agentIds[0]); await wait(() => run(r.body.agentIds[0]).done); if (cfgWas) fs.writeFileSync(CS, cfgWas); else fs.unlinkSync(CS);
+
+  // ---- a new project: a folder and a floor ----
+  const WORK = path.join(HOME, "work"), named = (p) => T.view().projects.find((x) => x.project === p); fs.mkdirSync(WORK); fs.mkdirSync(path.join(WORK, "Old-App")); fs.mkdirSync(path.join(HOME, ".secret")); fs.writeFileSync(path.join(WORK, "file"), "");
+  const bad = [{}, { op: "add" }, { op: "add", name: "" }, { op: "add", name: ".." }, { op: "add", name: "../x" }, { op: "add", name: "a/b" }, { op: "add", name: ".hidden" }, { op: "add", name: "x", where: "/" }, { op: "add", name: "x", where: "/tmp" }, { op: "add", name: "x", where: "~/.secret" }, { op: "add", name: "x", where: "~/nope" }, { op: "add", name: "x", where: "work" }, { op: "add", name: "x", where: "~/work/../.." }];
+  for (const b of bad) assert.strictEqual(await status(O.project, b), 400, JSON.stringify(b));
+  fs.symlinkSync(os.tmpdir(), path.join(WORK, "out")); assert.strictEqual(await status(O.project, { op: "add", name: "out", where: "~/work" }), 400); assert.strictEqual(await status(O.project, { op: "add", name: "file", where: "~/work" }), 409);
+  assert.deepStrictEqual(fs.readdirSync(WORK).sort(), ["Old-App", "file", "out"]); assert.ok(!fs.existsSync(path.join(dir, "projects.json")), "a refused project leaves nothing behind");
+  r = O.project({ op: "add", name: "my shop", where: "~/work" }); assert.deepStrictEqual([r.status, r.body.project, r.body.made], [200, "my shop", true]); assert.ok(fs.statSync(path.join(WORK, "my shop")).isDirectory());
+  assert.deepStrictEqual(named("my shop"), { project: "my shop", hasCwd: true, own: true }); assert.strictEqual(T.view().projectHome, "~/work", "the next one goes beside it");
+  r = O.project({ op: "add", name: "Old-App" }); assert.deepStrictEqual([r.body.project, r.body.made], ["Old-App", false]); assert.strictEqual(O.project({ op: "add", name: "Old-App" }).status, 200); assert.strictEqual(json("projects.json").length, 2);
+  r = await C.hire({ project: "my shop", dept: "docs", task: "Write a README", name: "Clay" }); assert.strictEqual(r.status, 200, JSON.stringify(r)); await wait(() => shown(r.body.id)); assert.strictEqual(shown(r.body.id).project, "my shop"); await wait(() => calls().some((c) => c.cwd === path.join(WORK, "my shop")));
+  T.configure({ private: true }); assert.ok(!JSON.stringify(T.view()).includes("Old-App") && !JSON.stringify(T.view()).includes("~/work")); T.configure({ private: false });
+  assert.strictEqual(O.project({ op: "remove", project: "Old-App" }).status, 200); assert.ok(!named("Old-App")); assert.ok(fs.existsSync(path.join(WORK, "Old-App")), "closing a floor keeps the folder"); assert.strictEqual(O.project({ op: "remove", project: "Old-App" }).status, 404);
+
   // ---- --private: no texts, names or paths, and the shown names work in requests ----
   T.configure({ private: true }); const v = JSON.stringify(T.view());
   for (const s of ["todo-app", HOME, "Also the docs", "health endpoint"]) assert.ok(!v.includes(s), "--private hides " + s);

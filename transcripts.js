@@ -258,11 +258,15 @@ function pollHired() {
   return changed;
 }
 
+// floors the user opened from the page (office.js): folders, whether or not somebody works there
+const floorCwds = () => call(config.floors) || [];
+const projectShown = (cwd) => (config.private ? shownName(projectOf(cwd)) : projectOf(cwd));
 // project -> cwd, for hiring: the first cwd seen for each project (agents, then leads)
 function projectCwds() {
   const out = new Map();
   for (const a of agents.values()) if (a.project && a.cwd && !out.has(a.project)) out.set(a.project, a.cwd);
   for (const L of leads.values()) if (L.cwd) { const p = projectOf(L.cwd); if (!out.has(p)) out.set(p, L.cwd); }
+  for (const cwd of floorCwds()) { const p = projectOf(cwd); if (!out.has(p)) out.set(p, cwd); }
   return out;
 }
 // the cwd of a project as the page names it (a "Project N" name under --private); "" if unknown
@@ -316,7 +320,7 @@ function view(priv = config.private) {
     if (priv) o.project = shownName(o.project);
     if (priv) { if (/\s/.test(o.name)) o.name = "Agent " + (i + 1); o.text = HIDE[a.kind]; o.task = ""; o.said = ""; o.file = ""; o.files = {}; o.log = log.map((l) => ({ t: l.t, kind: l.kind, text: HIDE[l.kind], ok: l.ok })); }
     o.fired = !!a.fired; o.firedAt = a.fired ? +a.firedAt || 0 : 0; o.hired = !!a.hired;
-    const emp = a.hired ? call(config.staffOf, a.id) : null; if (emp) { o.staff = emp.id; o.look = emp.look; }
+    const emp = call(config.staffOf, a.id); if (emp) { o.staff = emp.id; o.look = emp.look; }
     o.break = rest;
     if (rest && rest.state === "on") { o.kind = "think"; o.text = "on a break"; }
     o.canMessage = !a.fired && (state === "working" || !!(a.done && a.hired && a.canResume));
@@ -334,7 +338,9 @@ function view(priv = config.private) {
   // projects on screen, and whether a hire can go there (never the cwd itself)
   const cwds = projectCwds(), seen = new Map();
   for (const o of list) { const a = agents.get(o.id); seen.set(o.project, seen.get(o.project) || !!(a && cwds.has(a.project))); }
-  const projects = [...seen].map(([project, hasCwd]) => ({ project, hasCwd }));
+  const own = new Set(floorCwds().map((cwd) => { const p = projectOf(cwd); return priv ? shownName(p) : p; }));   // own: opened from the page, there with nobody in too
+  for (const p of own) seen.set(p, true);
+  const projects = [...seen].map(([project, hasCwd]) => ({ project, hasCwd, ...(own.has(project) && { own: true }) }));
   // only sections of this floor plan; under --private a section of a project nobody works in has no name to show
   const sections = getSections().filter((s) => !priv || !s.project || privNames.has(s.project)).map((s) => (priv && s.project ? { ...s, project: shownName(s.project) } : s));
   return { now, private: priv, demo: config.demo, agents: list, leads: out, links: linksView(now, priv, agents, leads), projects, sections, staff: call(config.staff, priv) || [], ...officeView(priv, list) };
@@ -344,7 +350,7 @@ function officeView(priv, list) {
   const o = call(config.office) || {}, shown = (x) => (priv && x ? privNames.get(x) || "" : x);
   const named = (m) => (list.find((x) => x.id === m.agentId) || { name: /^lead:/.test(m.agentId) ? "Lead" : "Agent" }).name;
   const messages = (Array.isArray(o.messages) ? o.messages : []).slice(-60).map((m) => (priv ? { ...m, text: "", toName: named(m), ...(m.note && { note: m.note.split(m.toName || "\0").join(named(m)) }), to: m.to && m.to.project ? { ...m.to, project: shown(m.to.project) } : m.to } : m));
-  return { messages, hooks: { messages: !!(o.hooks && o.hooks.messages) } };
+  return { messages, hooks: { messages: !!(o.hooks && o.hooks.messages) }, projectHome: String(o.projectHome || "") };
 }
 
-module.exports = { configure, config, activity, titleOf, feed, blank, readTail, settle, poll, pollLeads, pollHired, view, agents, leads, tails, IDLE_MS, LEAD_MS, cwdOf, realProject, projectCwds, encodeCwd, FILE_TOOLS };
+module.exports = { configure, config, activity, titleOf, feed, blank, readTail, settle, poll, pollLeads, pollHired, view, agents, leads, tails, IDLE_MS, LEAD_MS, cwdOf, realProject, projectCwds, projectOf, projectShown, encodeCwd, FILE_TOOLS };

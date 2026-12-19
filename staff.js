@@ -11,9 +11,10 @@ const fs = require("fs"), path = require("path"), crypto = require("crypto");
 const C = require("./control.js"), Roles = require("./roles.js");
 
 const MAX_STAFF = 24, MAX_ABOUT = 400, MAX_NOTES = 2000, MAX_LINE = 200, MAX_SUGGESTIONS = 12, MAX_RUNS = 20;
+const QUIET_MS = 10 * 60e3;   // an agent Claude started itself that has been silent this long is taken to be over
 const CLAIM_MS = 60e3;   // a hire that was begun this long ago and never finished (the server was stopped) is over
 const TAIL = 1024 * 1024;
-const ID = /^s-[a-z0-9-]{1,40}$/, RUN = /^(hired|demo)-[\w-]{1,64}$/;
+const ID = /^s-[a-z0-9-]{1,40}$/, RUN = /^(hired|demo|agent)-[\w-]{1,64}$/;
 const ok = (fields) => ({ status: 200, body: { ok: true, ...fields } });
 const no = (status, error) => ({ status, body: { ok: false, error } });
 const isMap = (o) => !!o && typeof o === "object" && !Array.isArray(o);
@@ -125,6 +126,10 @@ let others = { sig: "", list: [] };   // hired.json, for runs that another serve
 const snapshot = () => new Map((config.demo ? (config.runs ? config.runs() : []) : C.hiredRuns()).map((r) => [r.id, r]));
 function runOf(id, runs = snapshot()) {
   if (config.demo || runs.has(id)) return runs.get(id) || null;
+  if (id.startsWith("agent-")) {                                      // one of Claude's own agents, made permanent from the page
+    const a = config.transcripts && config.transcripts.agents.get(id); if (!a) return null;
+    const over = !!(a.done || a.fired || C.firedInfo(id) || Date.now() - a.last > QUIET_MS); return { id, done: over, exitedAt: over ? a.doneAt || 0 : 0 };
+  }
   const f = path.join(C.dir(), "hired.json"), sig = sigOf(f);
   if (sig !== others.sig) { const l = C.readJson(f, []); others = { sig, list: Array.isArray(l) ? l.filter(isMap) : [] }; }
   const r = others.list.find((x) => x.id === id); if (!r || r.done) return r || null;
@@ -172,7 +177,15 @@ const ops = {
   add(all, b) {
     if (all.length >= MAX_STAFF) refuse(409, `at most ${MAX_STAFF} employees`);
     const e = { id: "", name: "", look: null, dept: "", about: "", notes: "", createdAt: Date.now(), jobs: 0, lastJobAt: 0, suggestions: [], runs: [] };
-    fill(e, b, all, true); e.id = newId(e.name, all); all.push(e); return e.id;
+    fill(e, b, all, true);
+    if (b.from !== undefined) {                                       // an agent in the office becomes this employee: what it does now is the first job
+      const a = typeof b.from === "string" && RUN.test(b.from) && config.transcripts && config.transcripts.agents.get(b.from);
+      if (!a) refuse(404, "that agent has left the office");
+      if (a.fired || (!config.demo && C.firedInfo(b.from))) refuse(409, "that agent was fired");
+      const was = all.find((x) => x.runs.some((r) => r.id === b.from)); if (was) refuse(409, "that agent is already " + was.name + " on the staff");
+      e.jobs = 1; e.lastJobAt = num(a.born) || Date.now(); e.runs.push({ id: b.from, at: e.lastJobAt, exit: 0, pos: 0 });
+    }
+    e.id = newId(e.name, all); all.push(e); return e.id;
   },
   edit(all, b) { const e = pick(all, b.id); fill(e, b, all, false); return e.id; },
   // keeps nothing: what they did before gets an automatic look again
@@ -304,7 +317,7 @@ function demoStaff(now = Date.now()) {
 function startDemo({ agents, hire }) {
   Object.assign(config, {
     demo: true, launch: hire,
-    runs: () => [...agents.values()].filter((a) => a.hired).map((a, i) => ({ id: a.id, done: !!a.done, exitedAt: a.doneAt || 0, fired: !!a.fired, final: DEMO_FINALS[i % DEMO_FINALS.length] })),
+    runs: () => [...agents.values()].map((a, i) => ({ id: a.id, done: !!a.done, exitedAt: a.doneAt || 0, fired: !!a.fired, final: a.hired ? DEMO_FINALS[i % DEMO_FINALS.length] : "" })),
   });
   memory = demoStaff(); return hireFor(memory[0].id, DEMO_JOB);
 }

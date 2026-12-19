@@ -107,7 +107,7 @@ function allowed(req, port) {
 // Each route returns { status, body }. control.js hands fire and hire to demo.js itself under --demo;
 // the rest goes to demo.js here, so a demo never touches a real file.
 const ROUTES = { fire: C.fire, hire: C.hire, staff: S.api };
-for (const what of ["message", "break", "section"]) ROUTES[what] = (DEMO ? D : O)[what];
+for (const what of ["message", "break", "section", "project"]) ROUTES[what] = (DEMO ? D : O)[what];
 function api(req, res, url) {
   const what = url.slice(5), run = Object.prototype.hasOwnProperty.call(ROUTES, what) ? ROUTES[what] : null;
   if (!run) return send(res, 404, { ok: false, error: "not found" });

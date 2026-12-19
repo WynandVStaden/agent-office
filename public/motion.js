@@ -2,7 +2,7 @@
 // colleague; "away" = on a break in the lounge or the playground, where life.js moves them), the
 // routes along the aisles, door and cabinet state, papers flying to the cabinet, and the monitor
 // colour crossfade. All motion is computed from time (seconds), never from frame counts.
-import { st, still, workers, routes, floorFx, papers, flights, clamp01, easeOutCubic, easeInOutSine, blend, kind } from "./state.js";
+import { st, still, workers, routes, floorFx, papers, flights, clamp01, easeOutCubic, easeInOutSine, blend, kind, resting, seatFinished } from "./state.js";
 import { fly } from "./linkfx.js";
 import * as FX from "./fx.js";
 import * as LIFE from "./life.js";
@@ -261,7 +261,7 @@ export function startIn(id, w, now, s0 = 0, a0 = 1) {
 }
 export function startOut(id, w, now) {
   w.d0 = null;
-  if (w.fired || w.brk) w.report = null;                            // fired or off on a break: never walks to the lead
+  if (w.fired || (w.brk && !resting(st.byId[id] || {}))) w.report = null;      // fired or off on a break: never walks to the lead
   if (still.matches) { w.report = null; Object.assign(w, { phase: "fadeout", t0: now }); return; }
   // a report to this floor's lead: walk to the lead office first and hand the folder over
   const L = st.office.byId[id], rep = w.report; w.report = null;
@@ -335,9 +335,9 @@ export function step(now) {
       if (!v || t >= visitTimes(v).end) { w.visit = null; if (w.leave) startOut(id, w, now); else w.phase = "seated"; }
     } else if (w.phase === "report") {
       const rr = reportRoute(id), T = rr && reportTimes(rr);
-      if (!rr) w.phase = "gone";
+      if (!rr) gone(id, w, now);
       else if (w.resume && t >= T.h1) Object.assign(w, { phase: "back", t0: now, resume: false });   // resumed: walks back to the desk
-      else if (t >= T.end) w.phase = "gone";
+      else if (t >= T.end) gone(id, w, now);
       if (w.phase === "gone" && !w.fired && st.byId[id] && st.byId[id].state !== "done") startIn(id, w, now);
     } else if (w.phase === "fire") {
       if (w.fire && w.fire.path && w.fire.office && w.fire.office !== st.office && now < w.fire.end) { try { refitFire(id, w, now); } catch (e) { /* keep the old path */ } }
@@ -580,6 +580,7 @@ function walkBack(id, w, now) {
 // Fired agents (a.fired) do the fire run instead of any exit and never come back; hired newcomers
 // (a.hired, arriving after the first load) carry a box in and unpack it.
 export function syncWorkers(now, calm) {
+  if (st.office.lounge) seatFinished();                                // zoomed in on one floor: as it was
   const live = new Set();
   for (const a of st.data.agents) {
     live.add(a.id); let w = workers.get(a.id); const col = kind(a).color;
@@ -589,7 +590,7 @@ export function syncWorkers(now, calm) {
       w = { phase: a.state === "done" || a.fired ? "gone" : seated ? "seated" : "gone", t0: now, leave: false, edits: a.edits, from: col, to: col, mixT0: -1, flashT0: -1, fired: !!a.fired, box: false };
       if (a.fired) w.fire = { t0: now, calm: true, project: projectOf(a.id), end: now };
       workers.set(a.id, w);
-      if (a.state !== "done" && !a.fired && restsAway(a)) {          // already on a break: seen there at once, or walks in
+      if (!a.fired && restsAway(a)) {                                // on a break or finished: seen there at once, or walks in
         w.phase = "away"; LIFE.enterLounge(a.id, w, now, st.first || calm);
       } else if (!seated) {
         if (calm) Object.assign(w, { phase: "fadein", t0: now });
@@ -622,10 +623,10 @@ export function syncWorkers(now, calm) {
 }
 
 // ---------- breaks: the walk out of and back into the office (life.js has the lounge) ----------
-const restsAway = (a) => !!(a.break && a.break.state === "on");
+const restsAway = (a) => (a.state === "done" ? resting(a) : !!(a.break && a.break.state === "on"));
 // true when this message is handled here: the worker is, or goes, or stays away
 function syncAway(a, w, now, calm) {
-  const want = a.state !== "done" && restsAway(a), id = a.id;
+  const want = restsAway(a), id = a.id;
   if (w.phase === "away") { want ? LIFE.stayInLounge(id, w, now) : LIFE.leaveLounge(id, w, now, a.state === "done" ? "gone" : "desk"); return true; }
   if (!want) { w.brk = false; return false; }
   w.brk = true; w.leave = false;
@@ -634,7 +635,7 @@ function syncAway(a, w, now, calm) {
     const r = route(id), s0 = r && startAt(r, w), T = r && inTimes(r, w), t = now - w.t0, d = r && s0 + (t > T.walk0 ? distIn(r.total - s0, t - T.walk0) : 0);
     Object.assign(w, { phase: "out", t0: now, d0: r && d < r.total - 1 ? d : null });
   } else if (w.phase === "in" || w.phase === "back" || w.phase === "path" || w.phase === "visit") w.leave = true;
-  else if (w.phase === "report") w.resume = true;                      // hands its folder in first
+  else if (w.phase === "report") w.resume = a.state !== "done";          // hands its folder in first; finished: straight on to the lounge
   else if (w.phase === "gone") { w.brk = false; w.phase = "away"; LIFE.enterLounge(id, w, now, calm); }
   return true;
 }

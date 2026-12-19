@@ -850,8 +850,8 @@ function rowFloor(m, secs, box, pf) {
 // a spare seat, or one left by a departure; a vacant room has no desks); each desk has seat (its
 // index in the section's seat order). Sections of one row of desks (rows 1) all face down.
 function layFloors(agents, rect, opts, K) {
-  const office = { desk: 0, floors: [], byId: {} };
-  if (!rect || !(rect.w >= 60) || !(agents.length || K.own.length)) return office;      // (a hidden window is 0 wide)
+  const office = { desk: 0, floors: [], byId: {} }, opened = (opts && opts.floors) || [];
+  if (!rect || !(rect.w >= 60) || !(agents.length || K.own.length || opened.length)) return office;      // (a hidden window is 0 wide)
 
   // Group into projects (by earliest agent) and departments (in DEPT_ORDER)
   const projects = new Map();
@@ -864,8 +864,10 @@ function layFloors(agents, rect, opts, K) {
   }
   // The user's own sections are there with nobody in too: on their project's floor, or on every floor
   for (const s of K.own) if (s.project && !projects.has(s.project)) projects.set(s.project, new Map());
+  for (const p of opened) if (!projects.has(p)) projects.set(p, new Map());   // floors opened from the page, with nobody in too
   if (!projects.size) projects.set("Office", new Map());
   for (const s of K.own) for (const [p, depts] of projects) if ((!s.project || s.project === p) && !depts.has(s.id)) depts.set(s.id, []);
+  for (const depts of projects.values()) if (!depts.size) depts.set("general", []);   // an empty floor: one room with a desk to hire for
   // A floor's lead: the lead most of its agents report to (ties: the first to arrive)
   const leadOf = (depts) => {
     const n = new Map();
@@ -971,7 +973,7 @@ function layFloors(agents, rect, opts, K) {
         section.desks.push(desk);
         office.byId[a.id] = { floor, section, desk };
       });
-      if (info.custom && !sg.agents.length) section.desks.push({ ...deskAt(null, 0), empty: true, dept: sg.dept });   // nobody in yet: one empty desk
+      if (!sg.agents.length && (info.custom || g.sections.every((o) => !o.agents.length))) section.desks.push({ ...deskAt(null, 0), empty: true, dept: sg.dept });   // nobody in yet: one empty desk
       section.floor = FLOORING[sg.dept] || "carpet";
       section.props = propsFor(m, section, dx + c * dw + m.propGap, y0, rowsH(m, r));
       floor.sections.push(section);
@@ -991,6 +993,7 @@ function layFloors(agents, rect, opts, K) {
 // layoutOffice(agents, rect, opts): opts as for layFloors above, and
 //   opts.sections: the user's own sections ([{ id, label, icon, project|null }]). Their rooms are
 //   there with nobody in as well (one desk { empty: true, id: null, dept }).
+//   opts.floors: names of projects that have a floor with nobody in as well (one General room).
 //   opts.lounge: true adds office.lounge (see layout-lounge.js), a strip as wide as the rect. The
 //   floors get the height above it when they can be drawn as big there as in the whole rect; else
 //   they take what they need and the strip runs on below the rect (the page scrolls).
@@ -1007,7 +1010,7 @@ export function layoutOffice(agents, rect, opts = {}) {
     if (o.lounge != null || o.focus === LOUNGE) office.lounge = null;
     return withBottom(office, rect);
   }
-  const alone = o.focus === LOUNGE || !(all.length || K.own.length);
+  const alone = o.focus === LOUNGE || !(all.length || K.own.length || (o.floors || []).length);
   const full = { x: rect.x, y: rect.y, w: rect.w, h: rect.h }, was = prev && !prev.forced && prev.lounge && prev.floorRect && prev.rect && ["x", "y", "w", "h"].every((k) => prev.rect[k] === full[k]) ? prev : null;
   let office, z = 1;
   if (alone) {

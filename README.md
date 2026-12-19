@@ -24,7 +24,7 @@ To see it without any agents, run `node server.js --demo`.
 
 ## Talk to your agents
 
-Type in the bar at the bottom (press / to get there) and pick who it is for: one agent, a lead (a main Claude session), a whole section, or somebody new. Whoever you clicked last is already chosen. Short orders work too, such as "give Pixel a break" or "hire someone for docs to fix the guide". Speak does the same with your microphone, in browsers that have speech recognition; in some of them, Chrome for example, the browser maker turns the sound into text on its own servers.
+Pick a project in the bar at the bottom, type what you want (press / to get there) and send it. If that project has a lead (a main Claude session) at work, the lead gets it and does it or hands it on. If not, a new agent is hired for it. To talk to one person, click them and press Message: the bar then writes to them, once. Short orders work too, such as "give Pixel a break" or "hire someone for docs to fix the guide". Speak does the same with your microphone, in browsers that have speech recognition; in some of them, Chrome for example, the browser maker turns the sound into text on its own servers.
 
 A message reaches an agent at its next step, the next time it uses a tool. Nothing can wake a Claude session that is idle: the message then waits, and the page says so. "Delivered" only appears once the agent really has it. A finished agent that you hired starts again with your message.
 
@@ -53,6 +53,16 @@ Hire adds a new agent: pick a project, a section and a task. It runs `claude -p`
 
 Agents normally come for one task and leave. "Staff" keeps employees: a name, a look you choose, what they are good at, and notes about how you like things done. Give one a job and a new run starts with that profile; between jobs nothing runs and no tokens are used. After a job they may suggest a note, which is only kept if you accept it.
 
+Anyone already in the office can join the staff: click them and press "Make permanent" (or right-click them). They keep their name, look and section, and what they are doing now counts as their first job. Only the profile is kept, not everything the agent had read or said.
+
+## Floors in view
+
+You see one floor at a time. The row under the top bar lists your projects. To see more floors at once, open View and choose 2, 3, 4, 6 or all of them. Click a name to go to that floor, or use Previous and Next (or the left and right arrow keys) to turn the page. Click the name of a floor that is in view to zoom in on it. The choice is remembered. Agents on the other pages keep working, and the overview on the right still lists every project.
+
+## New projects
+
+"New project" opens a new floor. Type a name and the folder it goes in: the office makes a folder with that name, or uses the one that is already there, and then asks what the first agent should do. The floor stays when nobody is on it. "Remove floor" on an empty floor takes it out of the office; the folder and its files stay. Folders have to be inside your home folder. The list is kept in `~/.agent-office/projects.json`.
+
 ## Sections
 
 An agent's section comes from the words in its name and task (test, UI, API, review, docs, release and so on). If those say nothing, it comes from what the agent does: mostly running tests puts it in QA & Testing, mostly editing styles puts it in Design & UI. Once an agent has settled into a section it stays there.
@@ -61,7 +71,7 @@ An agent's section comes from the words in its name and task (test, UI, API, rev
 
 ## The lounge and the playground
 
-Agents on a break spend it in the two rooms under the floors. They drink coffee, nap, read, play table tennis or the arcade game, dance at the jukebox, paint, stack blocks or drive the robot, and move on to something else now and then. It is only for show: they are really paused, and nothing is built or run there. Press "Lounge" (or L) to fill the view with both rooms. "Call everyone back" ends all breaks.
+Agents on a break spend it in the two rooms under the floors. Agents that finish their work go there too, after handing their report to the lead, so you can see who is done. The newest finished ones stay for up to half an hour, while there are seats; a real break always gets the seat first. They drink coffee, nap, read, play table tennis or the arcade game, dance at the jukebox, paint, stack blocks or drive the robot, and move on to something else now and then. It is only for show: they are really paused, and nothing is built or run there. Press "Lounge" (or L) to fill the view with both rooms. "Call everyone back" ends all breaks.
 
 ## Music and sounds
 

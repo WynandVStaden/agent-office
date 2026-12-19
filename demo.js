@@ -46,7 +46,7 @@ function out(status, fields) {
 }
 const no = (status, error, more) => out(status, { error, ...more });
 // set by demo(); the buttons do nothing useful before it runs
-const S = { push: null, P: null, n: 0, m: 0, messages: [] };
+const S = { push: null, P: null, floors: [], edited: {}, n: 0, m: 0, messages: [] };
 
 // "--crowd N" from the command line, for when server.js does not pass it
 function crowdArg() {
@@ -160,6 +160,9 @@ function message(body) {
     const T1 = team(project, to.dept); if (!T1.length) return no(409, "Nobody is working there right now.", { canHire: true });
     return sent(T1.map((a) => note({ kind: "section", project, dept: to.dept }, a, text, "waiting", group)), "waiting");
   }
+  const L = to.kind === "project" && leads.get("lead:demo-" + project);
+  if (L && team(project).some(working) && !L.break) return sent([note({ kind: "project", project }, L, text, "waiting", group)], "waiting");
+  if (to.kind === "project") { const a = Object.assign(blank("new", {}), { name: "", task: text, project }); classify(a); Object.assign(to, { kind: "new", dept: isDept(a.dept, project) ? a.dept : "general" }); }
   if (to.kind === "new") {
     if (!has(S.P, project)) return no(400, "unknown project");
     if (!isDept(to.dept, project)) return no(400, "unknown section");
@@ -206,6 +209,23 @@ function section(body) {
   return out(200, { id: c.section.id });
 }
 
+// a floor opened from the page: only on screen, no folder is made
+function project(body) {
+  const b = body || {}, name = typeof b.name === "string" ? b.name.trim() : "", p = real(b.project);
+  if (!S.push) return no(503, "demo not running");
+  if (b.op === "remove") { if (!S.floors.includes(p)) return no(404, "no such floor"); S.floors = S.floors.filter((x) => x !== p); S.push(); return out(200, { project: b.project }); }
+  if (b.op !== "add") return no(400, "unknown op");
+  if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,59}$/u.test(name)) return no(400, "Use letters, digits, spaces, dots and dashes in the name (60 at most).");
+  const made = !has(S.P, name);
+  if (made) {
+    S.P[name] = { files: ["index.html", "app.js", "style.css", "server.js", "app.test.js", "README.md"], crew: [["Sunny", "Sets up the new project"], ["Maple", "Builds the first page"]], spare: [["Juniper", "Writes the README"], ["Otter", "Tests the first page"]] };
+    S.edited[name] = [];
+    leads.set("lead:demo-" + name, { id: "lead:demo-" + name, sid: "demo-" + name, file: "", mtime: Date.now(), kind: "think", text: LEADSAY[0] });
+  }
+  if (!S.floors.includes(name)) S.floors.push(name);
+  S.push(); return out(200, { project: T.projectShown("/demo/" + name), made });
+}
+
 // ---- what happens by itself ----
 // What an agent says to a message, and what it says once it has seen to it
 function answer(a, text) {
@@ -243,14 +263,14 @@ const remark = (a, k) => any(SAY[k]).replace("%", a.own);
 const LEADSAY = ["reading the plan", "checking on the team", "handing out work", "reading a report", "thinking"];
 const READERS = new Set(["review", "qa", "security", "docs"]);
 
-const extras = () => ({ sections: getSections(), messages: S.messages.map(({ due, ...m }) => m), hooks: { messages: true } });
+const extras = () => ({ sections: getSections(), messages: S.messages.map(({ due, ...m }) => m), hooks: { messages: true }, projectHome: "~/Projects" });
 
 function demo(push, opts = {}) {
   const crowd = Math.min(MAX_CROWD, Math.max(0, parseInt(opts.crowd, 10) || crowdArg()));
-  const P = crowd ? { ...DEMO_PROJECTS, ...CROWD_PROJECTS } : DEMO_PROJECTS;
-  const next = {}, edited = {};   // project -> how many left so far; project -> [{ id, f, t }] recent edits
+  const P = crowd ? { ...DEMO_PROJECTS, ...CROWD_PROJECTS } : { ...DEMO_PROJECTS };
+  const next = {}, edited = S.edited = {};   // project -> how many left so far; project -> [{ id, f, t }] recent edits
   Object.assign(S, { push, P });
-  T.configure({ breakOf: (id, x) => x.break, office: extras });
+  T.configure({ breakOf: (id, x) => x.break, office: extras, floors: () => S.floors.map((p) => "/demo/" + p) });
   setSections([SECTION]);
   let t0 = Date.now() - 150e3;
   for (const [p, d] of Object.entries(P)) {
@@ -327,4 +347,4 @@ function demo(push, opts = {}) {
   every(8e3, 16e3, () => stroll());
 }
 
-module.exports = { demo, DEMO_PROJECTS, CROWD_PROJECTS, fire, hire, message, break: rest, section, extras, demoProjects, crowdArg, MAX_HIRED };
+module.exports = { demo, DEMO_PROJECTS, CROWD_PROJECTS, fire, hire, message, break: rest, section, project, extras, demoProjects, crowdArg, MAX_HIRED };

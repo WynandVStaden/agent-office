@@ -22,13 +22,14 @@ export const clock = () => performance.now() / 1000;
 // three is set, and only panel.js changes them); target: what the prompt bar talks to; hover: person under the
 // pointer; hoverRoom: { section } or { lounge: "lounge"|"play" } under the pointer since hoverT0;
 // focus: project whose floor fills the view, "@lounge", or null for all floors; fadeCv/fadeT0: snapshot of the
-// view before a focus switch; leads/leadById: one lead (main Claude session) per session with agents
+// view before a focus switch; perPage: floors in view at once (1 unless the user chose another number; 0: all), pageAt: the project whose page is open, page: its number; leads/leadById: one lead (main Claude session) per session with agents
 // on screen; showLinks: keep the last minute of link lines on screen
 export const st = {
   data: { agents: [] }, byId: {}, picked: null, hover: null, offset: 0, first: true,
   section: null, lounge: store.get("agentOffice.focus") === "@lounge", target: null, hoverRoom: null, hoverT0: 0,
   office: { desk: 0, floors: [], byId: {} }, sc: 1,
   focus: store.get("agentOffice.focus") || null,
+  perPage: +(store.get("agentOffice.floors") ?? 1) || 0, pageAt: store.get("agentOffice.page") || null, page: 0,
   fadeCv: null, fadeT0: 0,
   leads: [], leadById: {},
   showLinks: store.get("agentOffice.links") === "1",
@@ -60,6 +61,17 @@ export function blend(a, b, k) {
 }
 
 // ---------- who is who: agents and their leads ----------
+// Finished people relax in the lounge while there is a seat: the newest ones, for up to half an hour.
+// People on a real break go first, so a busy lounge sends the ones who finished longest ago home.
+const REST_MS = 30 * 60e3, restIds = new Set();
+export const resting = (a) => a.state === "done" && restIds.has(a.id);
+export function seatFinished(now = Date.now() - st.offset) {
+  restIds.clear(); const L = st.office.lounge; if (!L || !L.spots) return;
+  const A = st.data.agents, onBreak = [...A, ...st.leads].filter((a) => a.state !== "done" && a.break && a.break.state === "on").length;
+  A.filter((a) => a.state === "done" && !a.fired && now - a.last < REST_MS).sort((a, b) => b.last - a.last).slice(0, Math.max(0, L.spots.length - onBreak)).forEach((a) => restIds.add(a.id));
+}
+// Floors opened with "New project": there with nobody on them too
+export const ownFloors = () => (st.data.projects || []).filter((p) => p.own).map((p) => p.project);
 export const isLead = (id) => typeof id === "string" && id.startsWith("lead:");
 export const leadOf = (id) => st.leadById[id] || null;
 // Somebody sits in this floor's glass office: not on a floor that only has an empty section of your own

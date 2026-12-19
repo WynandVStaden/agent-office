@@ -2,16 +2,17 @@
 // hover and clicks on the canvas, keyboard shortcuts, the right-click menus, toasts and the hire dialog.
 import { KIND, DEPTS, DEPT_ORDER, STATE_COLOR } from "./kinds.js";
 import * as S from "./sprites.js";
-import { st, $, cv, still, store, workers, clock, el, isLead, leadIn, projectName } from "./state.js";
+import { st, $, cv, still, store, workers, clock, el, isLead, leadIn, projectName, ownFloors } from "./state.js";
 import { linkColor } from "./linkfx.js";
 import { spot } from "./motion.js";
 import { loungeWorkers } from "./life.js";
 import { LOUNGE } from "./layout.js";
-import { pick, pickSection, pickLounge, back, side, askFire, canFire, sectionForm, panelFocused } from "./panel.js";
-import { focusCommand } from "./command.js";
+import { pick, pickSection, pickLounge, back, side, askFire, canFire, sectionForm, projectForm, panelFocused } from "./panel.js";
+import { writeTo } from "./command.js";
 import { nextStation } from "./sound.js";
 import { post } from "./api.js";
-import { openStaff, staffOf } from "./staff.js";
+import { pageOf, turnTo, PER_PAGE } from "./pages.js";
+import { openStaff, keepAgent, staffOf } from "./staff.js";
 import { relayout, markDirty } from "./app.js";
 
 // ---------- legend: monitor colours with their glyphs, department colours, plate states ----------
@@ -51,32 +52,84 @@ export function setShowLinks(on) { st.showLinks = on; store.set("agentOffice.lin
 
 // ---------- floor focus (VR): one floor, or the lounge, fills the view so everything gets much bigger ----------
 export const byBorn = (a, b) => (a.born || 0) - (b.born || 0) || (String(a.id) < String(b.id) ? -1 : String(a.id) > String(b.id) ? 1 : 0);
-// Floors with somebody on them or an own section, in order, for keys 1-9
+// Floors with somebody on them, with an own section or opened from the page, in order, for keys 1-9
 export function projects() {
-  return [...new Set([...[...st.data.agents].sort(byBorn).map(projectName), ...(st.data.sections || []).map((s) => s.project).filter(Boolean)])];
+  return [...new Set([...[...st.data.agents].sort(byBorn).map(projectName), ...(st.data.sections || []).map((s) => s.project).filter(Boolean), ...ownFloors()])];
 }
 const shownFloor = () => { const a = st.section || st.byId[st.picked] || st.leadById[st.picked]; return a ? projectName(a) : null; };   // of what is in the panel
 export function setFocus(p) {
   p = p || null; if (p === st.focus) return;
-  if (!still.matches && cv.width > 1 && st.office.desk) {          // capture the old view to crossfade from
-    if (!st.fadeCv) st.fadeCv = document.createElement("canvas");
-    st.fadeCv.width = cv.width; st.fadeCv.height = cv.height;
-    st.fadeCv.getContext("2d").drawImage(cv, 0, 0); st.fadeT0 = clock();
-  } else st.fadeCv = null;
+  snap(); if (p && p !== LOUNGE) keepPage(p);                       // leaving this floor leads back to its page
   st.focus = p; store.set("agentOffice.focus", st.focus); st.hover = st.hoverRoom = null; focusUi();
   relayout(); markDirty();
   if (p === LOUNGE) pickLounge();
   else if (st.lounge || (p && shownFloor() && shownFloor() !== p)) pick(null);   // what the panel showed is out of view
   else side();
 }
+function snap() {                                                    // the old view, to crossfade from
+  if (!still.matches && cv.width > 1 && st.office.desk) {          // capture the old view to crossfade from
+    if (!st.fadeCv) st.fadeCv = document.createElement("canvas");
+    st.fadeCv.width = cv.width; st.fadeCv.height = cv.height;
+    st.fadeCv.getContext("2d").drawImage(cv, 0, 0); st.fadeT0 = clock();
+  } else st.fadeCv = null;
+}
+
+// ---------- floors in view: all of them, or a few at a time with pages (View menu) ----------
+const keepPage = (p) => { st.pageAt = p; store.set("agentOffice.page", p); };
+// The projects on the open page; the layout draws only these
+export function floorsInView() {
+  const r = pageOf(projects(), st.perPage, st.pageAt, st.page); st.page = r.page;
+  if (r.pages > 1 && !r.shown.includes(st.pageAt)) st.pageAt = r.shown[0];
+  return r.shown;
+}
+// To the page with this project. Does nothing when it is in view
+export function showFloor(p) {
+  if (!projects().includes(p) || floorsInView().includes(p)) return;
+  snap(); keepPage(p); st.hover = st.hoverRoom = null; relayout(); pagerUi(); markDirty();
+  if (shownFloor() && !floorsInView().includes(shownFloor())) pick(null);       // what the panel showed is out of view
+}
+export function setPerPage(n) {
+  if (n === st.perPage) return;
+  snap(); const at = (st.focus !== LOUNGE && st.focus) || shownFloor() || floorsInView()[0]; st.perPage = n; store.set("agentOffice.floors", String(n)); if (at) keepPage(at);
+  if (st.focus) setFocus(null); else { relayout(); markDirty(); }
+  focusUi();
+}
+// Next or previous page; from one floor that fills the view, the next or previous floor
+function turn(dir) {
+  const list = projects(); if (list.length < 2) return;
+  if (st.focus && st.focus !== LOUNGE) return setFocus(turnTo(list, 1, st.focus, dir));
+  if (st.focus || !st.perPage || list.length <= st.perPage) return;
+  showFloor(turnTo(list, st.perPage, st.pageAt, dir));
+}
+let pagerKey = "", alone = null;
+export function pagerUi() {
+  const list = projects(), one = st.focus && st.focus !== LOUNGE, box = $("pager"), shown = one ? [st.focus] : floorsInView(), on = !!st.perPage && list.length > st.perPage && st.focus !== LOUNGE;
+  const only = st.focus !== LOUNGE && shown.length === 1 ? shown[0] : null; if (only !== alone) { alone = only; if (only) dispatchEvent(new CustomEvent("office:floor", { detail: only })); }   // the message bar follows
+  const key = on ? JSON.stringify([list, shown, st.perPage]) : ""; if (key === pagerKey) return; pagerKey = key;
+  const had = document.activeElement?.dataset?.floor; box.hidden = !on; if (!on) return;
+  const r = pageOf(list, one ? 1 : st.perPage, one ? st.focus : st.pageAt);
+  $("pageNo").textContent = `${r.page + 1} of ${r.pages}`;
+  $("pageTabs").replaceChildren(...list.map((p) => {
+    const b = el("button", p), here = shown.includes(p); b.type = "button"; b.dataset.floor = p; b.setAttribute("aria-pressed", String(here)); b.title = here ? (one ? "Back to the page" : "Zoom to this floor") : "Go to this floor";
+    b.addEventListener("click", () => { if (one) setFocus(p === st.focus ? null : p); else if (here) { if (st.perPage > 1) setFocus(p); } else showFloor(p); });
+    return b;
+  }));
+  const tabs = [...$("pageTabs").children]; if (had) tabs.find((b) => b.dataset.floor === had)?.focus({ preventScroll: true });
+  const a = tabs.find((b) => b.dataset.floor === shown[0]), z = tabs.find((b) => b.dataset.floor === shown[shown.length - 1]), T = $("pageTabs");   // keep the open page in sight
+  if (a && (a.offsetLeft < T.scrollLeft || z.offsetLeft + z.offsetWidth > T.scrollLeft + T.clientWidth)) T.scrollLeft = a.offsetLeft - 8;
+}
+$("pagePrev").addEventListener("click", () => turn(-1));
+$("pageNext").addEventListener("click", () => turn(1));
 // Back in the panel, or Escape, from the lounge that fills the view: back to every floor
 addEventListener("office:pick", (e) => { if (!e.detail && st.focus === LOUNGE) setFocus(null); });
 export function focusUi() {
+  pagerUi(); $("allFloors").textContent = st.perPage ? "Floors" : "All floors";
   $("allFloors").setAttribute("aria-pressed", String(!st.focus)); $("loungeBtn").setAttribute("aria-pressed", String(st.focus === LOUNGE));
-  $("allFloors").title = st.focus ? "Show every floor (Esc or 0)" : "Click a floor's name, or press 1-9, to zoom to that floor";
+  $("allFloors").title = st.focus ? (st.perPage ? "Back to the floors (Esc or 0)" : "Show every floor (Esc or 0)") : "Click a floor's name, or press 1-9, to zoom to that floor";
 }
 $("allFloors").addEventListener("click", () => setFocus(null));
 $("loungeBtn").addEventListener("click", () => setFocus(st.focus === LOUNGE ? null : LOUNGE));
+$("addProject").addEventListener("click", () => projectForm());
 $("addSection").addEventListener("click", () => sectionForm({ project: st.focus === LOUNGE ? null : st.focus }));
 // The project plaque at the top left of each floor, or its whole header band when the layout gives no plate
 export function plaqueAt(x, y) {
@@ -170,6 +223,7 @@ addEventListener("keydown", (e) => {
   if (k === "escape") { if (keyOpen()) setKeyOpen(false); else if (!back(panelFocused()) && st.focus) setFocus(null); }
   else if (k === "0") setFocus(null);
   else if (/^[1-9]$/.test(k)) { const p = projects()[+k - 1]; if (p) setFocus(p); }
+  else if (k === "arrowright" || k === "arrowleft") turn(k === "arrowright" ? 1 : -1);
   else if (k === "l") setFocus(st.focus === LOUNGE ? null : LOUNGE);
   else if (k === "h") { e.preventDefault(); openHire(); }
   else if (k === "f" && canFire(st.byId[st.picked])) { e.preventDefault(); askFire(st.picked); }
@@ -228,12 +282,13 @@ export function closeMenu(refocus) {
   if (menu._from && menu._from.hasAttribute("aria-expanded")) menu._from.setAttribute("aria-expanded", "false");
   if (refocus && menu._from && menu._from.isConnected) menu._from.focus();
 }
-// items: [text, run, { danger, off, on }]; on = a switch with that state
+// items: [text, run, { danger, off, on, pick }]; on = a switch with that state, pick = one of a few choices; just a text is a heading
 function openMenu(items, x, y, from = document.activeElement) {
   closeMenu(false);
   for (const [text, run, o = {}] of items.filter(Boolean)) {
+    if (!run) { const h = el("div", text, "menuHead"); h.setAttribute("role", "presentation"); menu.append(h); continue; }
     const b = el("button", text, o.danger ? "danger" : ""); b.type = "button"; b.tabIndex = -1; b.disabled = !!o.off;
-    b.setAttribute("role", o.on == null ? "menuitem" : "menuitemcheckbox"); if (o.on != null) b.setAttribute("aria-checked", String(o.on));
+    b.setAttribute("role", o.on == null ? "menuitem" : o.pick ? "menuitemradio" : "menuitemcheckbox"); if (o.on != null) b.setAttribute("aria-checked", String(o.on));
     b.addEventListener("click", () => { closeMenu(o.on != null); run(); }); menu.append(b);
   }
   menu._from = from; menu.hidden = false;
@@ -243,19 +298,20 @@ function openMenu(items, x, y, from = document.activeElement) {
 }
 $("viewBtn").addEventListener("click", (e) => {
   const b = e.currentTarget, r = b.getBoundingClientRect(); if (!menu.hidden && menu._from === b) { closeMenu(true); return; }
-  openMenu([["Large text", () => setBig(!big()), { on: big() }], ["Show links", () => setShowLinks(!st.showLinks), { on: st.showLinks }], ["What the colours mean", () => setKeyOpen(!keyOpen()), { on: keyOpen() }]], r.left, r.bottom + 6, b);
+  openMenu([["Large text", () => setBig(!big()), { on: big() }], ["Show links", () => setShowLinks(!st.showLinks), { on: st.showLinks }], ["What the colours mean", () => setKeyOpen(!keyOpen()), { on: keyOpen() }],
+    ["Floors in view"], ...PER_PAGE.map((n) => [n ? String(n) : "All", () => setPerPage(n), { on: st.perPage === n, pick: true }])], r.left, r.bottom + 6, b);
   b.setAttribute("aria-expanded", "true");
 });
 async function giveBreak(who, on) { const r = await post("break", { ...who, on, ...(on ? { minutes: 10 } : {}) }); if (!r.ok) toast(r.error || "That did not work.", true); }
 const breakItem = (people, who) => { const off = people.some((a) => a.break); return [off ? "Back to work" : "Take a break", () => giveBreak(who, !off), { off: !people.some((a) => a.state !== "done" && !a.fired) }]; };
 function personMenu(id) {
   const a = isLead(id) ? st.leadById[id] : st.byId[id]; if (!a) return null;
-  return [[`Open ${a.name || "Lead"}`, () => pick(id, false)], staffOf(a) && ["Staff profile", () => openStaff(a.staff)], ["Message", () => { pick(id, false); focusCommand(); }, { off: a.canMessage === false }], breakItem([a], { id }),
+  return [[`Open ${a.name || "Lead"}`, () => pick(id, false)], staffOf(a) ? ["Staff profile", () => openStaff(a.staff)] : !isLead(id) && !a.fired && ["Make permanent", () => keepAgent(a)], ["Message", () => { pick(id, false); writeTo(id); }, { off: a.canMessage === false }], breakItem([a], { id }),
     isLead(id) ? null : [a.fired ? "Was fired" : "Fire", () => askFire(id), { danger: true, off: !canFire(a) }]];
 }
 function roomMenu(s) {
   const own = (st.data.sections || []).find((c) => c.id === s.dept), here = st.data.agents.filter((a) => projectName(a) === s.project && a.dept === s.dept);
-  return [[`Open ${(DEPTS[s.dept] || DEPTS.general).label}`, () => pickSection(s, false)], ["Message", () => { pickSection(s, false); focusCommand(); }], ["Hire here", () => openHire(s)], breakItem(here, s), own ? ["Edit section", () => sectionForm(own)] : null];
+  return [[`Open ${(DEPTS[s.dept] || DEPTS.general).label}`, () => pickSection(s, false)], ["Hire here", () => openHire(s)], breakItem(here, s), own ? ["Edit section", () => sectionForm(own)] : null];
 }
 cv.addEventListener("contextmenu", (e) => {
   const t = target(...local(e)) || {}, items = t.id ? personMenu(t.id) : t.section ? roomMenu(t.section) : null;
@@ -295,7 +351,7 @@ function fillHire(o) {
   fillDepts(o.dept || (o.project ? null : s.dept));
   const none = !list.length;
   $("hireForm").classList.toggle("none", none); $("hireCancel").textContent = none ? "Close" : "Cancel"; $("hireProject").disabled = none; $("hireGo").disabled = none;
-  $("hireNote").textContent = none ? "No floor on screen has a known project folder yet, so there is nowhere to hire into. Start an agent in Claude Code first."
+  $("hireNote").textContent = none ? "No floor on screen has a known project folder yet, so there is nowhere to hire into. Press New project first."
     : st.data.demo ? "Demo: a pretend agent walks in. Nothing real is started."
     : "Starts a real Claude Code run in that project's folder. It works on its own, in auto permission mode.";
 }

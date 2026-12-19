@@ -55,6 +55,13 @@ const finish = async (id, say) => { await ready(id); fs.writeFileSync(SAY, say);
   assert.deepStrictEqual([m.jobs, m.lastJobAt, m.notes, m.suggestions, m.working], [0, 0, "", [], null]);
   assert.strictEqual(fs.statSync(FILE).mode & 0o777, 0o600); assert.strictEqual(fs.statSync(C.dir()).mode & 0o077, 0); assert.deepStrictEqual(fs.readdirSync(C.dir()), ["staff.json"], "no temp or lock file stays");
   bad(S.api({ ...base, name: "mAYA" }), 409, /already somebody/);
+  // an agent that is in the office joins the staff
+  bad(S.api({ op: "add", name: "Nobody", dept: "qa", from: "agent-nope" }), 404); bad(S.api({ op: "add", name: "Nobody", dept: "qa", from: "../x" }), 404); bad(S.api({ op: "add", name: "Nobody", dept: "qa", from: 5 }), 404);
+  const sc = good(S.api({ op: "add", name: "Scout", dept: "qa", from: "agent-abc" })).id; assert.deepStrictEqual([one(sc).jobs, one(sc).working], [1, "agent-abc"]); assert.strictEqual(S.staffOf("agent-abc").id, sc);
+  assert.strictEqual(T.view().agents.find((a) => a.id === "agent-abc").staff, sc); bad(S.api({ op: "add", name: "Scout Two", dept: "qa", from: "agent-abc" }), 409, /already Scout/);
+  bad(await S.hireFor(sc, { project: "todo-app", task: "More" }), 409, /already working/); bad(S.api({ op: "remove", id: sc }), 409);
+  Object.assign(T.agents.get("agent-abc"), { done: true, doneAt: Date.now() }); S.poll(); assert.strictEqual(one(sc).working, null); assert.deepStrictEqual(one(sc).suggestions, []); assert.strictEqual(S.poll(), false);
+  good(S.api({ op: "remove", id: sc })); Object.assign(T.agents.get("agent-abc"), { done: false, doneAt: 0 });
   const bo = good(S.api({ op: "add", name: " Bo  Lee ", dept: "security" })).id; assert.strictEqual(bo, "s-bo-lee"); assert.strictEqual(one(bo).name, "Bo Lee"); assert.strictEqual(one(bo).look.outfit, "security");
   for (const [k, v] of Object.entries(one(bo).look)) assert.ok(S.looks()[k].includes(v), k);
   good(S.api({ op: "edit", id: bo, name: "Maya Lee", look: { hair: "curly" } })); assert.strictEqual(one(bo).look.hair, "curly"); assert.strictEqual(one(bo).look.outfit, "security", "only what is given changes");

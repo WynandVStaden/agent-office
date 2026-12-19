@@ -158,6 +158,14 @@ function openProfile(s) {
   base.look = { ...base.look }; draft = { ...base, look: { ...base.look } }; dressed = !!s; ask = ""; err = null; said = "";
   setPose("stand"); go("profile", s ? "back" : "stName");
 }
+// An agent who is in the office, as a new profile to look over and save: same name, look and section
+function profileFrom(a) {
+  const { outfit, hair, hairColor, skin } = charLook(a), given = (a.name || "").replace(/[^A-Za-z0-9 -]+/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX.name).trim();
+  let name = given; for (let n = 2; given && all().some((s) => s.name.toLowerCase() === name.toLowerCase()); n++) name = `${given.slice(0, MAX.name - 3).trim()} ${n}`;
+  openProfile(null);
+  base = { ...blank(), name, dept: DEPTS[a.dept] ? a.dept : "general", look: { outfit, hair, hairColor, skin }, about: a.task ? clip("Good at work like this: " + a.task, MAX.about) : "", hidden: !!st.data.private };
+  draft = { ...base, from: a.id, look: { ...base.look } }; dressed = true; serial++; render(); focusOn("stName");   // serial: fresh fields, with these texts in them
+}
 function setPose(name) { pose = name; poseT0 = clock(); }
 function wear(k, step) {
   const L = wardrobe()[k], i = L.indexOf(draft.look[k]);
@@ -215,7 +223,7 @@ async function save() {
   if (!NAME_OK.test(name) || !/[A-Za-z0-9]/.test(name)) return bad("stName", "A name can only have letters, digits, spaces and dashes.");
   const twin = all().find((s) => s.id !== draft.id && s.name.toLowerCase() === name.toLowerCase()); if (twin) return bad("stName", `There is already somebody called ${twin.name}.`);
   const was = draft, data = { ...picked(draft), name }, old = picked(base), news = Object.fromEntries(Object.entries(data).filter(([k, v]) => !was.id || !same(v, old[k])));
-  const r = await send("save", "staff", { op: was.id ? "edit" : "add", ...(was.id ? { id: was.id } : {}), ...news });
+  const r = await send("save", "staff", { op: was.id ? "edit" : "add", ...(was.id ? { id: was.id } : was.from ? { from: was.from } : {}), ...news });
   if (!r.ok) { fail(r); return false; }
   const id = was.id || r.id || (r.staff && r.staff.id) || "", leaving = ask === "unsaved";
   if (draft !== was) return true;
@@ -306,6 +314,8 @@ export function openStaff(id, want) {
   if (!raf) raf = requestAnimationFrame(loop);
   if (!watch) watch = setInterval(() => { if (!dlg.open) { clearInterval(watch); watch = 0; } else if (st.data !== seen) refresh(); }, 250);
 }
+// "Make permanent": the same dialog with a profile made from this agent
+export function keepAgent(a) { openStaff(); if (view === "list" && !busy) { if (all().length < MAX.staff) profileFrom(a); else { said = `The list is full (${MAX.staff}). Remove someone first.`; render(); } } }
 // The employee with this name (any case), or null
 export const staffNamed = (name) => all().find((s) => s.name.toLowerCase() === String(name || "").trim().toLowerCase()) || null;
 // "hire Maya to fix the header", "hire someone called Maya in todo-app to ..." -> { id, project, task } when Maya is on the staff, else null

@@ -85,3 +85,6 @@ body.big:has(#command .strip:not([hidden])) .toasts { bottom: 200px; }
 @keyframes cmd-nudge { 25% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
 @keyframes cmd-moved { from { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(255, 213, 154, 0.35); } }
 @keyframes cmd-wave { 50% { height: var(--tall, 14px); } }
+
+/* a handful of projects needs no search field; it stays there for the keyboard */
+#command .picker.few input { position: absolute; width: 1px; height: 1px; min-height: 0; padding: 0; border: 0; opacity: 0; }

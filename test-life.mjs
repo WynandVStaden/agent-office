@@ -54,6 +54,18 @@ set("a0", { break: null }); run(30); log("back:", ph("a0")); if (ph("a0") !== "s
 let n = 3; for (let q = 0.1; q < 22; q += 0.9) { const id = "a" + (3 + (n++ % 12)); set(id, on()); run(q); set(id, { break: null }); run(0.7); set(id, on()); run(0.5); set(id, { break: null }); run(35); if (ph(id) !== "seated") fail(`${id} stuck ${ph(id)} after ${q}`); }
 // finishing on a break at every moment, then resumed
 for (let q = 0.1; q < 22; q += 2.1) { const id = "a" + (3 + (n++ % 12)); set(id, on()); run(q); set(id, { state: "done" }); run(25); if (ph(id) !== "gone") fail(`${id} not gone ${ph(id)}`); set(id, { state: "working", break: null }); run(20); if (ph(id) !== "seated") fail(`${id} resumed ${ph(id)}`); }
+// finished people relax in the lounge, come back when asked to work again, and make room for real breaks
+{
+  const now = () => Date.now(), done = () => ({ state: "done", break: null, last: now() });
+  for (let q = 0.1; q < 12; q += 1.7) { set("a6", done()); run(q); set("a6", { state: "working" }); run(30); if (ph("a6") !== "seated") fail("asked back after " + q + " " + ph("a6")); set("a6", done()); run(30); if (!ph("a6").startsWith("away")) fail("finished, not in the lounge " + ph("a6")); set("a6", { state: "working" }); run(30); if (ph("a6") !== "seated") fail("back from the lounge " + ph("a6")); }
+  const seats = st.office.lounge.spots.length; agents.forEach((a, i) => Object.assign(a, done(), { last: now() - i * 1000 })); sync(); run(60);
+  const here = () => agents.filter((a) => ph(a.id).startsWith("away")).length;
+  if (here() !== Math.min(seats, agents.length)) fail(`a whole team finished: ${here()} in the lounge, ${seats} seats`);
+  set("a19", { state: "working" }); run(20); set("a19", on()); run(40); if (!ph("a19").startsWith("away")) fail("a real break finds a seat " + ph("a19"));
+  if (here() > seats) fail(`${here()} people for ${seats} seats`);
+  agents.forEach((a) => { if (a.state === "done") a.last = now() - 31 * 60e3; }); sync(); run(30); if (here() !== 1) fail(`after half an hour ${here()} still there`);
+  agents.forEach((a) => Object.assign(a, { state: "working", break: null, last: undefined })); sync(); run(40); for (const a of agents) if (ph(a.id) !== "seated") fail(a.id + " not back at work " + ph(a.id));
+}
 // relayout during a trip
 set("a5", on()); run(6); W = 1300; sync(); run(4); W = 1400; sync(); run(10); if (ph("a5") !== "away:at") fail("relayout " + ph("a5")); 
 // newcomers on the way in who are sent on a break

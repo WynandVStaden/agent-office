@@ -38,6 +38,11 @@
   .key i.sq { border-radius: 3px; }
   .key i.edge { background: var(--panel); border: 3px solid; border-radius: 3px; }
   .bar .tools { display: flex; gap: 8px; }
+  .bar:has(.pager:not([hidden])) { flex-wrap: wrap; }
+  .pager { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 8px; }
+  .pager[hidden] { display: none; }
+  .pager .tabs { flex: 1 1 0; min-width: 0; position: relative; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 5px; }
+  #pageNo { color: var(--dim); font-weight: 700; white-space: nowrap; }
   .bar button { background: var(--bg2); border: 2px solid var(--line); color: var(--ink); border-radius: 8px; min-height: 40px; padding: 3px 12px; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; }
   .bar button:hover { border-color: var(--dim); }
   .bar button[aria-pressed="true"] { border-color: var(--focus); color: var(--focus); }
@@ -93,10 +98,13 @@
   .menu button { display: block; width: 100%; text-align: left; border: 0; background: none; font-size: 16px; min-height: 40px; padding: 7px 12px; }
   .menu button:hover, .menu button:focus { background: var(--bg2); }
   .menu button.danger { color: #ffb3b3; }
+  .menu .menuHead { color: var(--dim); font-size: 15px; font-weight: 700; padding: 9px 12px 3px; border-top: 2px solid var(--line); margin-top: 5px; }
+  .menu button[role="menuitemradio"] { display: inline-block; width: auto; min-width: 44px; text-align: center; }
+  .menu button[role="menuitemradio"][aria-checked="true"] { box-shadow: inset 0 0 0 2px var(--focus); }
   .menu button:disabled { opacity: 0.5; cursor: default; }
   .menu button[role="menuitemcheckbox"] { display: flex; justify-content: space-between; gap: 28px; }
   .menu button[role="menuitemcheckbox"]::after { content: "Off"; color: var(--dim); font-weight: 700; }
-  .menu button[aria-checked="true"]::after { content: "On"; color: var(--focus); }
+  .menu button[role="menuitemcheckbox"][aria-checked="true"]::after { content: "On"; color: var(--focus); }
   .toasts { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 30; display: grid; gap: 8px; justify-items: center; pointer-events: none; width: max-content; max-width: calc(100vw - 24px); }
   .toast { background: var(--panel); color: var(--ink); border: 2px solid #4f8f6a; border-radius: 8px; padding: 9px 16px; font-size: 16px; font-weight: 700; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6); transition: opacity 0.3s; }
   .toast.bad { border-color: #c25555; color: #ffe1e1; }
@@ -117,8 +125,9 @@
   <div class="tank">
     <div class="plan" id="plan"><canvas id="c" role="img" aria-label="Office floor plan: one desk per agent, grouped into sections, one floor per project"></canvas></div>
     <div class="bar" id="bar"><h1>Agent Office</h1><span id="stat">connecting</span>
-      <div class="tools"><button id="allFloors" type="button" aria-pressed="true">All floors</button><button id="loungeBtn" type="button" aria-pressed="false" title="Breaks and the playground (L)">Lounge</button><button id="addSection" type="button" title="A room of your own, on one floor or all of them">Add section</button><button id="staffBtn" type="button" title="People you keep: their look, their notes and their next job">Staff</button><button id="hireBtn" type="button" title="Start a new Claude Code agent on one of these floors (H)">Hire</button><button id="viewBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="ctxMenu">View</button></div></div>
-    <div class="empty" id="empty" hidden><p>The office is empty.<br>Start some agents in Claude Code and they walk in here.</p></div>
+      <div class="tools"><button id="allFloors" type="button" aria-pressed="true">All floors</button><button id="loungeBtn" type="button" aria-pressed="false" title="Breaks and the playground (L)">Lounge</button><button id="addProject" type="button" title="A new floor: a new folder, or one you already have">New project</button><button id="addSection" type="button" title="A room of your own, on one floor or all of them">Add section</button><button id="staffBtn" type="button" title="People you keep: their look, their notes and their next job">Staff</button><button id="hireBtn" type="button" title="Start a new Claude Code agent on one of these floors (H)">Hire</button><button id="viewBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="ctxMenu">View</button></div>
+      <div class="pager" id="pager" role="group" aria-label="Projects" hidden><button id="pagePrev" type="button" title="Left arrow key">Previous</button><div class="tabs" id="pageTabs"></div><span id="pageNo" aria-live="polite"></span><button id="pageNext" type="button" title="Right arrow key">Next</button></div></div>
+    <div class="empty" id="empty" hidden><p>The office is empty.<br>Press New project to open a floor, or start some agents in Claude Code and they walk in here.</p></div>
     <div class="empty" id="offline" role="alert" hidden><p></p></div>
     <div class="key" id="key" aria-label="Legend"></div>
   </div>

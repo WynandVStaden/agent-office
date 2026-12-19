@@ -878,4 +878,20 @@ for (const n of [2, 3, 4, 5, 6]) for (const w of [560, 676, 700, 900]) {
   assert.deepEqual(lay([], rect, { sections: own.slice(0, 1) }).floors.map((f) => f.project), ["Office"]);
 }
 
+// Floors opened from the page are there with nobody in: one General room with a desk to hire for
+{
+  const R = { x: 12, y: 60, w: 1400, h: 820 }, two = layoutOffice([{ id: "n1", project: "busy", dept: "qa", born: 1 }], R, { floors: ["fresh", "busy"], lounge: true });
+  assert.deepStrictEqual(two.floors.map((f) => f.project), ["busy", "fresh"]);
+  const d = two.floors[1].sections[0].desks; assert.strictEqual(two.floors[1].sections[0].dept, "general"); assert.ok(d.length === 1 && d[0].empty && d[0].id === null);
+  const one = layoutOffice([], R, { floors: ["fresh"], lounge: true }); assert.strictEqual(one.floors.length, 1); assert.ok(one.lounge);
+  const in1 = layoutOffice([{ id: "n2", project: "fresh", dept: "qa", born: 2 }], R, { floors: ["fresh"], lounge: true, prev: one }); assert.ok(in1.byId.n2);
+}
+// Pages of floors
+{
+  const { pageOf, turnTo } = await import(new URL("./public/pages.js", import.meta.url)), L = ["a", "b", "c", "d", "e"];
+  assert.deepStrictEqual(pageOf(L, 0, "c"), { page: 0, pages: 1, shown: L }); assert.deepStrictEqual(pageOf(L, 6, "c").shown, L); assert.deepStrictEqual(pageOf([], 2, null).shown, []);
+  assert.deepStrictEqual(pageOf(L, 2, "c"), { page: 1, pages: 3, shown: ["c", "d"] }); assert.deepStrictEqual(pageOf(L, 2, "e").shown, ["e"]); assert.deepStrictEqual(pageOf(L, 1, "b").shown, ["b"]);
+  assert.deepStrictEqual(pageOf(L, 2, "gone", 2).shown, ["e"]); assert.deepStrictEqual(pageOf(L, 4, "gone", 9).shown, ["e"]);
+  assert.strictEqual(turnTo(L, 2, "d", 1), "e"); assert.strictEqual(turnTo(L, 2, "e", 1), "a"); assert.strictEqual(turnTo(L, 2, "a", -1), "e");
+}
 console.log("layout tests passed");

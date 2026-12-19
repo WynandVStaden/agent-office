@@ -5,16 +5,16 @@
 // Views return plain descriptions that patch() applies in place. While the mouse is in the panel lists
 // keep their rows and order (text still updates) and count what is waiting as "3 new", so nothing moves
 // under the pointer. The buttons sit in a dock at the bottom.
-import { st, $, el, linkLog, short, mins, dept, isLead, leadOf, nameOf, projectName } from "./state.js";
+import { st, $, el, linkLog, short, mins, dept, isLead, leadOf, nameOf, projectName, resting, ownFloors } from "./state.js";
 import { DEPTS, DEPT_ORDER } from "./kinds.js";
 import { DEPT_ICON } from "./pixels.js";
 import * as Controls from "./controls.js";
 import { markDirty, reveal } from "./app.js";
 import { post } from "./api.js";
 import { cheer, loungeAt, pastime } from "./life.js";
-import { focusCommand } from "./command.js";
+import { writeTo, drafting } from "./command.js";
 import { patch, h } from "./panel-dom.js";
-import { openStaff, staffOf } from "./staff.js";
+import { openStaff, keepAgent, staffOf } from "./staff.js";
 
 export const aside = document.querySelector("aside"), who = $("who"), feed = $("feed");
 if (feed) feed.hidden = true;
@@ -39,7 +39,7 @@ const sameSection = (a, b) => !!a && !!b && a.project === b.project && a.dept ==
 export function stats() {
   const A = st.data.agents;
   $("stat").replaceChildren(...parts(A).map((t) => el("span", t)));
-  $("empty").hidden = A.length > 0;
+  $("empty").hidden = A.length > 0 || ownFloors().length > 0;
 }
 
 // ---------- what is picked ----------
@@ -47,10 +47,11 @@ let came = null;                 // the section (or "lounge") a person was opene
 let formFrom = null;              // the button that opened the section form
 let form = null, ask = null;     // the open section form; the question open in the dock ("fire", "remove")
 function go({ picked = null, section = null, lounge = false } = {}, viaKeyboard, land = []) {
-  Object.assign(st, { picked, section, lounge, target: picked ? { kind: isLead(picked) ? "lead" : "agent", id: picked } : section ? { kind: "section", ...section } : null });
+  Object.assign(st, { picked, section, lounge }); if (st.target && st.target.id !== picked && !drafting()) st.target = null;   // a half-written message keeps its receiver
   form = ask = null; if (!picked && /^[pl]:/.test(view)) view = "";      // left on purpose: side() must not go back by itself
   const home = section ? section.project : st.byId[picked] || leadOf(picked) ? projectName(st.byId[picked] || leadOf(picked)) : null;
   if (st.focus && home && st.focus !== home && !(st.focus === "@lounge" && loungeAt(picked))) Controls.setFocus(st.focus === "@lounge" ? null : home);   // they are on another floor: go there
+  else if (!st.focus && home && !(picked && loungeAt(picked))) Controls.showFloor(home);             // or on another page
   side(); reveal(picked); markDirty();
   if (viaKeyboard) (land.map(find).find(Boolean) || who.querySelector("button"))?.focus();
   dispatchEvent(new CustomEvent("office:pick", { detail: picked ? { id: picked } : section ? { section } : lounge ? { lounge } : null }));
@@ -168,7 +169,7 @@ function row(r, now) {
 const breakLine = (a, now) => (a.break.state === "on" ? `${pastime(a.id) || "on a break"}, back in ${mins(Math.max(0, a.break.until - now))}` : "takes a break after this step");
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 function nowLine(a, now) {
-  return a.fired ? "was fired" : a.state === "done" ? `finished after ${mins(a.last - a.born)}` : a.break ? breakLine(a, now) : a.state === "quiet" ? `quiet for ${mins(now - a.last)}` : a.text || "working";
+  return a.fired ? "was fired" : a.state === "done" ? `finished after ${mins(a.last - a.born)}${resting(a) && pastime(a.id) ? ", now " + pastime(a.id) : ""}` : a.break ? breakLine(a, now) : a.state === "quiet" ? `quiet for ${mins(now - a.last)}` : a.text || "working";
 }
 const person = (now) => ({ a }) => btn(a.id, null, open(a.id), { cls: "person", kids: [h("n", "b", { text: a.name }), a.task ? h("task", "span", { cls: "task", text: a.task }) : null, h("now", "span", { cls: "now", text: cap(nowLine(a, now)) })] });
 const people = (A) => A.map((a) => ({ k: a.id, a }));
@@ -205,16 +206,20 @@ function overview(now) {
   for (const a of A) group.set(by(a), [...(group.get(by(a)) || []), a]);
   if (floor) for (const s of customs()) if ((!s.project || s.project === floor) && !group.has(s.id)) group.set(s.id, []);
   if (floor) for (const d of DEPT_ORDER) if (group.has(d)) { const A = group.get(d); group.delete(d); group.set(d, A); }   // the order of the rooms
+  if (!floor) for (const f of ownFloors()) if (!group.has(f)) group.set(f, []);
   const lines = steady("lines", [...group].map(([k, who]) => ({ k, who })), (r) => ({ k: r.k, who: [] })).rows.map(({ k, who }) => floor
     ? rowLink("s:" + k, sectionLabel(k), who.length ? tally(who) : "nobody yet", (e) => pickSection({ project: floor, dept: k }, e.detail === 0))
-    : rowLink("f:" + k, k, tally(who), (e) => { Controls.setFocus(k); side(); if (e.detail === 0) who0(); }, "Go to this floor"));
-  const out = [...st.data.agents, ...st.leads].filter((a) => a.break).length;
+    : rowLink("f:" + k, k, who.length ? tally(who) : "nobody yet", (e) => { Controls.setFocus(k); side(); if (e.detail === 0) who0(); }, "Go to this floor"));
+  const out = [...st.data.agents, ...st.leads].filter((a) => a.break).length, free = st.data.agents.filter(resting).length;
+  const bare = floor && !A.length;
+  if (ask === "close") return [heading(floor, "", goBack), question(`Remove ${floor} from the office? The folder and its files stay.`, "Remove", () => send("close", "project", { op: "remove", project: floor }, () => { ask = null; Controls.setFocus(null); }), "close")];
   return [
     heading(floor || "Overview", "", floor ? (e) => { Controls.setFocus(null); side(); if (e.detail === 0) who0(); } : null),
-    lines.length ? null : p("none", "Nobody is in yet.", "none"), ...lines,
-    floor ? null : rowLink("lounge", "Lounge", out ? `${out} on a break` : "empty", (e) => pickLounge(e.detail === 0)),
+    bare ? p("none", "Nobody works here yet. Hire somebody and tell them what to make.", "none") : lines.length ? null : p("none", "Nobody is in yet.", "none"), ...lines,
+    floor ? null : rowLink("lounge", "Lounge", [out && `${out} on a break`, free && `${free} finished`].filter(Boolean).join(", ") || "empty", (e) => pickLounge(e.detail === 0)),
     list("news", "Latest", newest([...updates((a) => !floor || projectName(a) === floor, true)]), (r) => row(r, now), { none: "Nothing to report yet." }),
-    floor && dock(ACT("hire", "Hire here", () => Controls.openHire({ project: floor })), ACT("add", "Add section", () => sectionForm({ project: floor }))),
+    floor ? dock(ACT("hire", "Hire here", () => Controls.openHire({ project: floor })), ACT("add", "Add section", () => sectionForm({ project: floor })), bare && ownFloors().includes(floor) ? ACT("close", "Remove floor", () => asking("close")) : null)
+      : dock(ACT("newProject", "New project", () => projectForm())),
   ];
 }
 const who0 = () => who.querySelector("button")?.focus();
@@ -241,7 +246,8 @@ function personView(a, now) {
   const mates = steady("mates", colleagues(a.id)).rows;
   return [
     heading(a.name, place, goBack),
-    staffOf(a) ? btn("staff", "Staff profile", () => openStaff(a.staff), { cls: "link more" }) : null,
+    staffOf(a) ? btn("staff", "Staff profile", () => openStaff(a.staff), { cls: "link more" })
+      : a.fired ? null : btn("keepOn", "Make permanent", () => keepAgent(a), { cls: "link more", title: "Keep them on the staff, with this name and look, to give them more jobs later" }),
     a.task ? p("task", a.task, "task") : null,
     p("facts", [count(a.edits, "edit"), short(a.tokens) + " tokens", live ? mins(now - a.born) + " at work" : ""].filter(Boolean).join(", "), "facts"),
     p("now", cap(nowLine(a, now)), "now"),
@@ -253,7 +259,7 @@ function personView(a, now) {
       : dock(messageButton(a), breakButton([a], { id: a.id }, true), praiseButton(a), ACT("fire", "Fire", () => asking("fire"), { off: !live, title: live ? "Asks first" : "Not working any more" })),
   ];
 }
-const messageButton = (a) => ACT("message", "Message", () => focusCommand(), { off: a.canMessage === false, title: a.canMessage === false ? "This run has ended and cannot be reached" : null });
+const messageButton = (a) => ACT("message", "Message", () => writeTo(a.id), { off: a.canMessage === false, title: a.canMessage === false ? "This run has ended and cannot be reached" : null });
 let praised = { id: "", at: 0 };
 function praiseButton(a) {
   const just = praised.id === a.id && Date.now() - praised.at < 4000;
@@ -297,10 +303,12 @@ function leadView(id, now) {
 // ---------- the lounge and the playground: everybody on a break ----------
 function loungeView(now) {
   const off = [...st.data.agents, ...st.leads].filter((a) => a.break), fresh = (r) => { const a = st.byId[r.k] || leadOf(r.k); return a && { k: r.k, a }; };
+  const free = st.data.agents.filter(resting).sort((a, b) => b.last - a.last);
   const home = () => Promise.all(off.map((a) => post("break", { id: a.id, on: false }))).then((R) => R.find((r) => !r.ok) || { ok: true });
   return [
     heading("Lounge", "", goBack),
-    list("people", "On a break", people(off), ({ a }) => btn(a.id, null, open(a.id), { cls: "person", kids: [h("n", "b", { text: a.name || "Lead" }), h("now", "span", { cls: "now", text: a.break ? cap(breakLine(a, now)) : "Back at work" })] }), { none: "Nobody is on a break. Pick somebody and press Break: they come here, and a break costs no tokens.", refresh: fresh }),
+    list("people", "On a break", people(off), ({ a }) => btn(a.id, null, open(a.id), { cls: "person", kids: [h("n", "b", { text: a.name || "Lead" }), h("now", "span", { cls: "now", text: a.break ? cap(breakLine(a, now)) : "Back at work" })] }), { none: "Nobody is on a break right now. Pick somebody and press Break: they come here, and a break costs no tokens.", refresh: fresh }),
+    free.length ? list("free", "Finished their work", people(free), person(now), { refresh: freshPerson }) : null,
     dock(ACT("home", "Call everyone back", () => send("home", null, null, null, home), { off: !off.length })),
   ];
 }
@@ -312,8 +320,35 @@ export function sectionForm(o = {}) {
   if (!form) formFrom = document.activeElement;
   form = own ? { ...own } : { project: o.project || null }; ask = null; side(); $("secLabel")?.focus();
 }
+// A new floor: a folder the server makes, or one that is there already
+export function projectForm() {
+  if (!form) formFrom = document.activeElement;
+  form = { id: "project", at: st.data.projectHome || "" }; ask = null; side(); $("projName")?.focus();
+}
+function projectView() {
+  const save = () => {
+    const name = $("projName").value.trim(), where = $("projWhere").value.trim();
+    if (!name) { Controls.toast("Give the project a name.", true); $("projName").focus(); return; }
+    send("save", "project", { op: "add", name, where }, async (r) => {
+      form = null;
+      for (let i = 0; i < 60 && !Controls.hireProjects().includes(r.project); i++) await new Promise((ok) => setTimeout(ok, 50));   // the floor comes with the next update
+      go({}); Controls.setFocus(r.project); side();
+      Controls.toast(`${r.project} is open. ${r.made ? "The folder is new" : "It uses the folder that was already there"}.`);
+      Controls.openHire({ project: r.project });
+    });
+  };
+  return [
+    heading("New project", "", goBack),
+    h("form", "div", { cls: "form" },
+      h("l1", "label", { text: "Name", attrs: { for: "projName" } }), h("i1", "input", { attrs: { id: "projName", maxlength: "60", autocomplete: "off", spellcheck: "false", placeholder: "my-app" }, enter: save }),
+      h("l2", "label", { text: "Folder it goes in", attrs: { for: "projWhere" } }), h("i2", "input", { attrs: { id: "projWhere", autocomplete: "off", spellcheck: "false", placeholder: "the usual place" }, value: form.at, enter: save }),
+      p("note", "This makes a folder with that name and opens a floor for it. If the folder is already there, its floor opens and nothing in it changes.", "facts")),
+    dock(ACT("save", "Open floor", save), btn("cancel", "Cancel", goBack)),
+  ];
+}
 function formView() {
-  const f = form, floors = [...new Set([...st.data.agents.map(projectName), ...(f.project ? [f.project] : [])])];
+  if (form.id === "project") return projectView();
+  const f = form, floors = [...new Set([...Controls.projects(), ...(f.project ? [f.project] : [])])];
   const save = () => {
     const label = $("secLabel").value.trim(), words = $("secWords").value.split(/[,\n]/).map((w) => w.trim()).filter(Boolean);
     if (!label) { Controls.toast("Give the section a name.", true); $("secLabel").focus(); return; }
