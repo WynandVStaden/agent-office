@@ -1,8 +1,8 @@
 {
-  "name": "agent-bubbles",
+  "name": "agent-office",
   "version": "0.1.0",
   "description": "Watch your Claude Code subagents work, live, as workers in an office",
-  "bin": { "agent-bubbles": "server.js" },
+  "bin": { "agent-office": "server.js" },
   "scripts": { "start": "node server.js", "demo": "node server.js --demo", "test": "node test.js && node test-links.js && node test-control.js && node test-office.js && node test-staff.js && node test-hook.js && node test-guard.js && node test-layout.mjs && node test-life.mjs && node test-intent.mjs && node test-voice.mjs" },
   "files": ["server.js", "transcripts.js", "links.js", "demo.js", "control.js", "office.js", "staff.js", "roles.js", "hooks", "scripts", "public"],
   "engines": { "node": ">=18" },

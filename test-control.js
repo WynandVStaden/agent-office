@@ -214,7 +214,7 @@ const wait = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn()) { i
   const srv = spawn(process.execPath, [path.join(__dirname, "server.js"), "--port", String(PORT)], { env: { ...process.env, HOME }, stdio: ["ignore", "pipe", "pipe"] });
   process.on("exit", () => srv.kill("SIGKILL"));
   let out = ""; srv.stdout.on("data", (d) => (out += d)); srv.stderr.on("data", (d) => (out += d));
-  await wait(() => /agent-bubbles on/.test(out));
+  await wait(() => /agent-office on/.test(out));
   const key = fs.readFileSync(path.join(office, "key"), "utf8").trim();
   assert.strictEqual(fs.statSync(path.join(office, "key")).mode & 0o077, 0);
   assert.ok(!out.includes(key), "the key is not printed into a log");

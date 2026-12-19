@@ -23,7 +23,7 @@ const kids = []; process.on("exit", () => { for (const k of kids) k.kill("SIGKIL
 
 async function office(...flags) {
   const port = await freePort(), p = spawn(process.execPath, [path.join(SRC, "server.js"), "--port", String(port), ...flags], { env, stdio: ["ignore", "pipe", "pipe"] }); kids.push(p);
-  const s = { port, p, out: "" }; p.stdout.on("data", (d) => (s.out += d)); p.stderr.on("data", (d) => (s.out += d)); await until(() => /agent-bubbles on/.test(s.out), "start " + s.out);
+  const s = { port, p, out: "" }; p.stdout.on("data", (d) => (s.out += d)); p.stderr.on("data", (d) => (s.out += d)); await until(() => /agent-office on/.test(s.out), "start " + s.out);
   const key = fs.readFileSync(path.join(OFFICE, "key"), "utf8").trim(), cookie = `office_key_${port}=${key}`, good = { cookie, "x-office-token": key, origin: "http://localhost:" + port, "content-type": "application/json" };
   s.ask = (url, o = {}) => new Promise((yes, fail) => { const q = http.request({ host: "127.0.0.1", port, path: url, method: o.method || (o.body === undefined ? "GET" : "POST"), headers: o.headers || { cookie } }, (x) => { let t = ""; x.on("data", (d) => { t += d; if (url === "/events" && t.includes("\n\n")) { yes({ status: x.statusCode, text: t }); q.destroy(); } }); x.on("end", () => yes({ status: x.statusCode, text: t, headers: x.headers })); }); q.on("error", (e) => fail(e)); q.end(o.body); });
   s.good = good; s.post = async (what, body, headers = good) => { const r = await s.ask("/api/" + what, { body: JSON.stringify(body), headers }); return { status: r.status, ...JSON.parse(r.text) }; };

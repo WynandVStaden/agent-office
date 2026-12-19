@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// agent-bubbles: watch Claude Code subagents work, live, as workers in an office.
+// agent-office: watch Claude Code subagents work, live, as workers in an office.
 // Reads the transcripts Claude Code writes to ~/.claude/projects. It never writes to them and
 // only listens on this computer. No dependencies.
 // This file: startup flags, the http server, static files and the /events stream. The transcript
@@ -16,7 +16,7 @@ const argv = process.argv.slice(2);
 const flag = (n) => argv.includes("--" + n);
 const opt = (n, d) => { const i = argv.indexOf("--" + n); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
 if (flag("help")) {
-  console.log(`agent-bubbles [options]
+  console.log(`agent-office [options]
   --port 4321       port on 127.0.0.1
   --root DIR        where the transcripts live (default ~/.claude/projects)
   --session ID      only agents of this session
@@ -122,7 +122,7 @@ function api(req, res, url) {
     try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return send(res, 400, { ok: false, error: "bad JSON" }); }
     if (!body || typeof body !== "object" || Array.isArray(body)) return send(res, 400, { ok: false, error: "expected a JSON object" });
     let status = 500, out = { ok: false, error: "failed" };
-    try { ({ status, body: out } = await run(body)); } catch (e) { console.error("agent-bubbles:", what, (e && e.message) || e); }
+    try { ({ status, body: out } = await run(body)); } catch (e) { console.error("agent-office:", what, (e && e.message) || e); }
     send(res, status, out);
     if (status < 300) try { push(); } catch { /* the next push tries again */ }
   });
@@ -136,7 +136,7 @@ const server = http.createServer((req, res) => {
   const url = full.pathname;
   // the start-up link: ?key=... becomes a cookie for this port, then a clean address
   if (LOCKED && (url === "/" || url === "/index.html") && full.searchParams.has("key")) {
-    if (!same(full.searchParams.get("key") || "", TOKEN)) { res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" }); return res.end("Wrong key. Use the link agent-bubbles printed when it started."); }
+    if (!same(full.searchParams.get("key") || "", TOKEN)) { res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" }); return res.end("Wrong key. Use the link agent-office printed when it started."); }
     res.writeHead(303, { Location: "/", "Set-Cookie": `${cookieName()}=${TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, "Cache-Control": "no-store" });
     return res.end();
   }
@@ -144,7 +144,7 @@ const server = http.createServer((req, res) => {
   const f = path.join(PUB, url === "/" ? "index.html" : path.normalize(url)), page = f === INDEX;
   if ((page || url === "/events") && !keyed(req)) {
     res.writeHead(401, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-    return res.end(`<!doctype html><meta charset="utf-8"><title>Agent Office</title><body style="font:18px system-ui;background:#111;color:#ddd;padding:3em"><h1>Agent Office is locked</h1><p>Open the link <b>agent-bubbles</b> printed when it started (it ends in <code>?key=…</code>).<br>You only need it once per browser.</p>`);
+    return res.end(`<!doctype html><meta charset="utf-8"><title>Agent Office</title><body style="font:18px system-ui;background:#111;color:#ddd;padding:3em"><h1>Agent Office is locked</h1><p>Open the link <b>agent-office</b> printed when it started (it ends in <code>?key=…</code>).<br>You only need it once per browser.</p>`);
   }
   if (url === "/api" || url.startsWith("/api/")) return api(req, res, url);
   if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, { Allow: "GET, HEAD" }); return res.end(); }
@@ -167,15 +167,15 @@ const hello = () => DEMO ? `http://localhost:${PORT} (demo)` : process.stdout.is
   : `http://127.0.0.1:${PORT}\n  (first visit in a browser: add /?key= and the text in ~/.agent-office/key)`;
 // an odd transcript must not take the server down; say each new problem once
 let lastErr = "";
-const safely = (f) => () => { try { f(); } catch (e) { const m = String((e && e.message) || e); if (m !== lastErr) console.error("agent-bubbles:", (lastErr = m)); } };
+const safely = (f) => () => { try { f(); } catch (e) { const m = String((e && e.message) || e); if (m !== lastErr) console.error("agent-office:", (lastErr = m)); } };
 function begin() {
-  console.log(`agent-bubbles on ${hello()}`);
+  console.log(`agent-office on ${hello()}`);
   if (DEMO) return D.demo(push, { crowd: CROWD });
   safely(T.poll)(); safely(O.poll)(); setInterval(safely(() => { const seen = T.poll(), done = O.poll(), staff = S.poll(); if (seen || done || staff) push(); }), 500); setInterval(safely(push), 15000);
 }
 // Nothing is read or started before the port is ours: a second start on a busy port must not wake a hired run and then quit
 if (require.main === module) {
-  server.once("error", (e) => { console.error(e.code === "EADDRINUSE" ? `agent-bubbles: port ${PORT} is in use. Is the office open already? Else choose another with --port.` : `agent-bubbles: ${e.message}`); process.exit(1); });
+  server.once("error", (e) => { console.error(e.code === "EADDRINUSE" ? `agent-office: port ${PORT} is in use. Is the office open already? Else choose another with --port.` : `agent-office: ${e.message}`); process.exit(1); });
   server.listen(PORT, "127.0.0.1", begin);
 }
 // the old single-file API, for anything that still requires server.js

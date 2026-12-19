@@ -83,7 +83,7 @@ function cleanSection(body, old) {
 // workers do not hop between sections.
 function classify(a) {
   a.sorted = version;
-  const name = a.name === "agent" ? "" : a.name;
+  const name = a.name === "agent" ? "" : a.handle || a.name;      // a made-up name says nothing about the work
   if (a.hired && a.deptBy === "fixed") return (a.dept = isDept(a.dept, a.project) ? a.dept : byText(name, a.task) || "general");
   return (a.dept = byWords(name, a.task, a.project) || baseOf(a, name));
 }
@@ -96,7 +96,7 @@ function baseOf(a, name) {
 }
 
 // A short project name: the folder the agent works in, else a readable tail of the folder
-// name Claude Code made for the project ("-Users-me-gg-agent-bubbles")
+// name Claude Code made for the project ("-Users-me-gg-agent-office")
 function projectName(cwd, transcriptPath) {
   if (cwd) return String(cwd).replace(/[\\/]+$/, "").split(/[\\/]/).pop() || String(cwd);
   const parts = String(transcriptPath || "").split(/[\\/]/), i = parts.lastIndexOf("subagents");

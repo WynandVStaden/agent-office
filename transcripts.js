@@ -64,6 +64,16 @@ function activity(name, input) {
   return { kind: "run", text: "using " + name };
 }
 
+// People need a name, not their task as one. Whoever was not given a name gets one from this list: the same one
+// after a restart, and never one that somebody here already has.
+const NAMES = ("Abel Aisha Alma Amos Anya Arlo Asha Axel Bea Beni Boaz Bodhi Bruno Cara Cato Cora Cyrus Dara Davi Della Dina Edie Eli Elsa Emre Enzo Ezra Faye Felix Flora Freya Gita Greta Hugo Ida Imani Ines Iris Isla Ivy Jago Jonas Jude Kaya Kofi Lars Leo Lila Lola Luca Luna Mabel Maia Marlo Mateo Mina Mira Naledi Nico Nina Noor Odin Olga Omar Oona Orla Oscar Otto Paloma Petra Priya Rafa Ravi Remy Rhea Rio Roma Ruben Runa Saga Selma Senna Silas Skye Stella Suri Talia Tariq Theo Thea Thabo Tomas Uma Una Vera Vito Wilma Xena Yara Yusuf Zane Zara Zola Zuri").split(" ");
+function nameFor(id) {
+  const taken = new Set(); for (const a of agents.values()) if (a.id !== id) taken.add(a.name);
+  for (const h of hiredList()) if (h && h.id !== id) taken.add(h.name);
+  let n = 7; for (const c of String(id)) n = (n * 31 + c.charCodeAt(0)) >>> 0;
+  for (let round = 1; ; round++) for (let i = 0; i < NAMES.length; i++) { const name = NAMES[(n + i) % NAMES.length] + (round > 1 ? " " + round : ""); if (!taken.has(name)) return name; }
+}
+const GIVEN = /^[A-Z][a-z'\u00c0-\u024f-]{1,19}$/;      // "Moss: tidies styles" is a name; "build: ..." and "Write the docs" are work
 function titleOf(text, meta) {
   // "Agent: Name | what it does" as the prompt's first line names the bubble
   // (a workflow's agent label reads "Name: what it does", which works too)
@@ -83,8 +93,11 @@ function feed(a, o) {
     // A workflow agent's first message is a harness preamble and its "Agent:" line comes in a
     // later one, so keep a provisional name and keep looking for a few messages.
     if (txt) {
+      sawTask(a, txt);
       const ti = titleOf(txt, a.meta); a.asked = (a.asked || 0) + 1;
       if (ti.sure || a.asked === 1) { a.name = ti.name; a.task = ti.task; }
+      if (!ti.sure && a.asked === 1 && !GIVEN.test(ti.name)) { a.handle = ti.name; a.name = nameFor(a.id); }      // handle: what its lead calls it
+      else if (ti.sure) a.handle = "";
       if (ti.sure) { if (a.deptBy === "text") a.deptBy = ""; a.named = true; } else if (a.asked >= 3) a.named = true;
     }
   }
@@ -102,6 +115,7 @@ function feed(a, o) {
     if (b.type === "tool_use") {
       used = true; const act = activity(b.name, b.input); a.kind = act.kind; a.text = act.text; a.tools++;
       if (act.file) a.file = act.file;
+      const I = b.input || {}; if (FILE_TOOLS.test(b.name)) sawPath(a, I.file_path || I.notebook_path, 1, act.kind === "edit" ? "edit" : "read"); else if (b.name === "Bash") for (const m of String(I.command || "").matchAll(/\bcd\s+["']?((?:~|\/)[^\s"';&|]+)/g)) sawPath(a, m[1], 1, "read");
       const entry = { t, kind: act.kind, text: act.text, file: act.file };
       a.log.push(entry); if (a.log.length > 40) a.log.shift();
       // wait for the result: a failed edit or read counts for nothing
@@ -205,10 +219,39 @@ function projectOf(cwd, file) {
   }
   named.set(cwd, name); return name;
 }
-// Project from the first cwd seen (else the transcript's folder), department from roles.js
+// Where an agent works. Its cwd is only the folder of the session that started it, and that session may hand out
+// work in another project. So: the project it edits most, else the first one its task names, else the one it reads
+// most (3 files or more). "" means its own cwd. Only folders in the user's home count, and nothing hidden.
+const rootsSeen = new Map();   // folder -> [the project folder around it or "", when looked up]
+const under = (dir, f) => f === dir || f.startsWith(dir.endsWith(path.sep) ? dir : dir + path.sep);
+function rootOf(file) {
+  const home = os.homedir(), f = path.resolve(String(file).replace(/^~(?=[\\/])/, home)); if (!under(home, f) || f === home) return "";
+  if (path.relative(home, f).split(path.sep).slice(0, -1).some((x) => x.startsWith("."))) return "";
+  const had = rootsSeen.get(f); if (had && Date.now() - had[1] < 30e3) return had[0];
+  const own = (floorCwds() || []).filter((d) => under(d, f)).sort((x, y) => y.length - x.length)[0] || "";
+  let out = own; for (let d = f; under(home, d) && d !== home && d.length > own.length; d = path.dirname(d)) if (fs.existsSync(path.join(d, ".git"))) { out = d; break; }
+  if (rootsSeen.size > 4000) rootsSeen.clear(); rootsSeen.set(f, [out, Date.now()]); return out;
+}
+function placeOf(a, file) {
+  const root = rootOf(file); if (!root || !a.cwd) return root;
+  return under(root, a.cwd) || under(a.cwd, path.resolve(String(file))) && rootOf(path.join(a.cwd, "x")) === a.cwd && !(floorCwds() || []).includes(root) ? a.cwd : root;   // its own folder, or a part of the same repository
+}
+const PATHS = /(?:^|[\s"'`(=:])((?:~|\/)[^\s"'`()<>|;,*]*[^\s"'`()<>|;,*.:])/g;
+function sawPath(a, file, n, kind) {
+  if (a.hired || typeof file !== "string" || !/^[~/]|^[A-Za-z]:/.test(file)) return;
+  const at = placeOf(a, file); if (!at) return;
+  const m = (a.places ||= { edit: {}, read: {} })[kind]; m[at] = (m[at] || 0) + n;
+}
+function sawTask(a, text) { if (a.hired || a.told) return; for (const m of String(text).matchAll(PATHS)) { const at = placeOf(a, m[1]); if (at) { a.told = at; return; } } }
+function workplace(a) {
+  const top = (m) => Object.entries(m || {}).sort((x, y) => y[1] - x[1])[0], e = top(a.places && a.places.edit), r = top(a.places && a.places.read);
+  return e ? e[0] : a.told || (r && r[1] >= 3 ? r[0] : "");
+}
+// Project from where it works (else the first cwd seen, else the transcript's folder), department from roles.js
 function settle(a, file) {
   leadOf(a, file);
-  if (!a.project || a.cwd && a.projectCwd !== a.cwd) { a.project = projectOf(a.cwd, file); a.projectCwd = a.cwd; }
+  const dir = a.hired ? a.cwd : workplace(a) || a.cwd;
+  if (!a.project || dir && a.projectCwd !== dir) { a.project = projectOf(dir, file); a.projectCwd = dir; }
   classify(a);
 }
 let files = [], scanAt = 0;
@@ -264,7 +307,7 @@ const projectShown = (cwd) => (config.private ? shownName(projectOf(cwd)) : proj
 // project -> cwd, for hiring: the first cwd seen for each project (agents, then leads)
 function projectCwds() {
   const out = new Map();
-  for (const a of agents.values()) if (a.project && a.cwd && !out.has(a.project)) out.set(a.project, a.cwd);
+  for (const a of agents.values()) { const dir = a.projectCwd || a.cwd; if (a.project && dir && !out.has(a.project)) out.set(a.project, dir); }
   for (const L of leads.values()) if (L.cwd) { const p = projectOf(L.cwd); if (!out.has(p)) out.set(p, L.cwd); }
   for (const cwd of floorCwds()) { const p = projectOf(cwd); if (!out.has(p)) out.set(p, cwd); }
   return out;

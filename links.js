@@ -94,7 +94,7 @@ function resolve(raw, from, agents, leads, t) {
   if (lead && lead !== from && r === lead) return lead;
   let hit = null;
   for (const x of agents.values()) {
-    if (!mine(x) || !x.name || x.name === "agent" || x.name.toLowerCase() !== low) continue;
+    if (!mine(x) || !x.name || x.name === "agent" || ![x.name, x.handle, x.meta && x.meta.name].some((n) => n && String(n).toLowerCase() === low)) continue;
     // two of the same name: the one still at work, else the newest
     if (!hit || (!!hit.done - !!x.done || (x.born || 0) - (hit.born || 0)) > 0) hit = x;
   }

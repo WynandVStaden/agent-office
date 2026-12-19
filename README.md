@@ -9,8 +9,8 @@ Watch your Claude Code subagents work, live, in a little office drawn in Blender
 Needs Node 18 or newer. There is nothing to install.
 
 ```
-git clone https://github.com/WynandVStaden/agent-bubbles
-cd agent-bubbles
+git clone https://github.com/WynandVStaden/agent-office
+cd agent-office
 node server.js
 ```
 

@@ -6,7 +6,7 @@ const { links, touches, handed, pending, toolUse, toolResult, message, resolve, 
 
 {
   agents.clear(); leads.clear(); links.length = 0; touches.clear();
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bubbles-links-")), now = Date.now();
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "office-links-")), now = Date.now();
   const sess = path.join(root, "-work-app", "s1"), sub = path.join(sess, "subagents"); fs.mkdirSync(sub, { recursive: true });
   const at = (ago) => new Date(now - ago).toISOString();
   const L = (ago, o) => JSON.stringify({ timestamp: at(ago), cwd: "/work/app", ...o }) + "\n";

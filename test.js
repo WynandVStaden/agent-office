@@ -17,7 +17,7 @@ assert.deepStrictEqual(titleOf("Agent: Ada | Fixes the parser\nmore", {}), { nam
 assert.strictEqual(titleOf("x", { description: "Moss: Tidies styles" }).name, "Moss");
 
 // one message split over several lines counts its tokens once; a half-written line waits for the rest
-const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "bubbles-")), "agent-1.jsonl"), a = blank("1", {});
+const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "office-")), "agent-1.jsonl"), a = blank("1", {});
 const line = (o) => JSON.stringify({ timestamp: "2026-01-01T00:00:00Z", ...o }) + "\n";
 const msg = (content, stop_reason) => line({ type: "assistant", message: { id: "m1", usage: { output_tokens: 50 }, stop_reason, content } });
 const second = msg([{ type: "tool_use", id: "tu1", name: "Edit", input: { file_path: "é.js" } }]);
@@ -45,7 +45,10 @@ assert.strictEqual(a.done, true);
 // a workflow agent: a harness preamble first, the "Agent:" line in the next message
 {
   const w = blank("w", { description: "build:server" }), u = (text) => ({ type: "user", timestamp: "2026-01-01T00:00:00Z", message: { content: text } });
-  feed(w, u("[Workflow harness] the user asked for something")); assert.strictEqual(w.name, "build");
+  feed(w, u("[Workflow harness] the user asked for something")); assert.match(w.name, /^[A-Z][a-z]+$/, "a person's name, not the task"); assert.strictEqual(w.handle, "build");
+  const two = ["n1", "n2", "n3"].map((id) => { const b = blank(id, { description: "Write data topics" }); agents.set(id, b); feed(b, u("Go and write")); return b; });
+  assert.strictEqual(new Set(two.map((b) => b.name)).size, 3, "everybody has another name"); assert.ok(two.every((b) => /^[A-Z][a-z]+$/.test(b.name) && b.task === "Write data topics")); for (const b of two) agents.delete(b.id);
+  const moss = blank("m", { description: "Moss: Tidies styles" }); feed(moss, u("Go")); assert.strictEqual(moss.name, "Moss", "a given name stays");
   feed(w, u("Agent: Weld | Joins the parts\n\nmore")); assert.strictEqual(w.name, "Weld"); assert.strictEqual(w.task, "Joins the parts");
   feed(w, u("Agent: Other | Not this one")); assert.strictEqual(w.name, "Weld");
 }
@@ -79,8 +82,27 @@ assert.strictEqual(classify(who("agent", "", { log: [{ kind: "git", text: "" }, 
   agents.clear(); for (const [k, a] of kept) agents.set(k, a);
 }
 
+// the floor is where an agent works, not where the session that started it runs
+{
+  const os2 = require("os"), realHome = os2.homedir, H = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "office-place-"))); os2.homedir = () => H;
+  for (const d of ["gg/office/.git", "gg/office/web", "gg/shop/.git", "gg/docs/.git", "gg/plain", ".claude/x/.git"]) fs.mkdirSync(path.join(H, d), { recursive: true });
+  const office = path.join(H, "gg/office"), at = (d) => path.join(H, "gg", d); configure({ floors: () => [at("plain")] }); let n = 0;
+  const go = (cwd, prompt, ...uses) => { const b = blank("place" + ++n, {}); T.feed(b, { type: "user", cwd, message: { content: prompt } }); for (const [name, input] of uses) T.feed(b, { type: "assistant", message: { content: [{ type: "tool_use", id: "p" + ++n, name, input }] } }); T.settle(b, ""); return b.project; };
+  const read = (f) => ["Read", { file_path: f }], edit = (f) => ["Edit", { file_path: f }];
+  assert.strictEqual(go(office, "Fix the bug"), "office");
+  assert.strictEqual(go(office, `Work in ${at("shop")}. Read CLAUDE.md first.`), "shop", "the task names the folder");
+  assert.strictEqual(go(office, `Work in ${at("plain")} (no git there)`), "plain", "a floor without git counts");
+  assert.strictEqual(go(office, `Compare ${at("shop")} with ours`, edit(path.join(office, "web/a.js"))), "office", "edits beat the task");
+  assert.strictEqual(go(office, "Go", edit(at("docs/a.md")), read(at("shop/a.js")), read(at("shop/b.js")), read(at("shop/c.js"))), "docs", "edits beat reads");
+  assert.strictEqual(go(office, "Look", read(at("shop/a.js"))), "office", "one read does not move anybody");
+  assert.strictEqual(go(office, "Look", read(at("shop/a.js")), read(at("shop/b.js")), ["Bash", { command: `cd ${at("shop")} && ls` }]), "shop");
+  assert.strictEqual(go(path.join(office, "web"), "Go", edit(path.join(office, "server.js"))), "web", "the same repository stays one floor");
+  assert.strictEqual(go(office, "Go", edit(path.join(H, ".claude/x/a.md")), edit("/private/tmp/notes.md")), "office", "hidden folders and scratch files are no project");
+  os2.homedir = realHome; configure({ floors: () => [] });
+}
+
 // projects: cwd first, else the folder Claude Code made for it
-assert.strictEqual(projectName("/Users/me/gg/agent-bubbles", ""), "agent-bubbles");
+assert.strictEqual(projectName("/Users/me/gg/agent-office", ""), "agent-office");
 assert.strictEqual(projectName("C:\\code\\shop\\", ""), "shop");
 assert.strictEqual(projectName("", "/nowhere/.claude/projects/-Users-nobody-zz-my-app/abc/subagents/agent-1.jsonl"), "my-app");
 assert.strictEqual(projectName("", "/nowhere/.claude/projects/-home-nobody-shop/abc/subagents/x/agent-1.jsonl"), "shop");
@@ -100,7 +122,7 @@ assert.deepStrictEqual(priv.map((x) => [x.project, x.dept]), [["Project 1", "doc
 // fired agents carry fired/firedAt; projects say whether a hire can go there
 {
   const Ctl = require("./control.js"), keep = { hiredRuns: Ctl.hiredRuns, firedInfo: Ctl.firedInfo, firedMap: Ctl.firedMap, root: config.root };
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "bubbles-hire-")), cwd = "/work/shop.app";
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "office-hire-")), cwd = "/work/shop.app";
   configure({ root }); agents.clear();
   const dir = path.join(root, T.encodeCwd(cwd)); fs.mkdirSync(dir, { recursive: true });
   assert.strictEqual(T.encodeCwd(cwd), "-work-shop-app");
