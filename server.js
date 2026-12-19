@@ -1,9 +1,16 @@
 #!/usr/bin/env node
-// agent-bubbles: watch Claude Code subagents work, live, as bubbles.
+// agent-bubbles: watch Claude Code subagents work, live, as workers in an office.
 // Reads the transcripts Claude Code writes to ~/.claude/projects. It never writes to them and
 // only listens on this computer. No dependencies.
+// This file: startup flags, the http server, static files and the /events stream. The transcript
+// reading lives in transcripts.js, the interaction links in links.js, the --demo office in demo.js,
+// firing and hiring in control.js, messages, breaks and sections in office.js. The
+// only writes are the POST /api/... routes below, which need the page's token, a local Origin and a
+// JSON body.
 "use strict";
-const http = require("http"), fs = require("fs"), path = require("path"), os = require("os");
+const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");
+const T = require("./transcripts.js"), Links = require("./links.js"), C = require("./control.js");
+const O = require("./office.js"), D = require("./demo.js"), S = require("./staff.js");
 
 const argv = process.argv.slice(2);
 const flag = (n) => argv.includes("--" + n);
@@ -15,152 +22,161 @@ if (flag("help")) {
   --session ID      only agents of this session
   --since MINUTES   only agents active in the last MINUTES (default 60)
   --private         hide file names and commands (for streaming or screenshots)
-  --demo            made-up agents, no transcripts read`);
+  --demo            made-up agents, no transcripts read
+  --crowd N         a demo with N agents across 3 projects (implies --demo)`);
   process.exit(0);
 }
 const PORT = +opt("port", 4321), ROOT = opt("root", path.join(os.homedir(), ".claude", "projects"));
-const SESSION = opt("session", ""), SINCE = +opt("since", 60) * 60e3, PRIVATE = flag("private"), DEMO = flag("demo");
-const START = Date.now(), IDLE_MS = 10 * 60e3;
+const SESSION = opt("session", ""), SINCE = +opt("since", 60) * 60e3, PRIVATE = flag("private");
+const CROWD = Math.max(0, parseInt(opt("crowd", "0"), 10) || 0), DEMO = flag("demo") || CROWD > 0;
+T.configure({ root: ROOT, session: SESSION, since: SINCE, private: PRIVATE, demo: DEMO, start: Date.now() });
 
-const agents = new Map();   // id -> agent
-const tails = new Map();    // file -> { pos, rest }
-const clients = new Set();
+// A fresh secret per start; the page reads it from index.html and sends it back on fire/hire.
+// control.js makes it (Control.TOKEN) so its own checks agree; this is only the fallback.
+let TOKEN = typeof C.TOKEN === "string" && C.TOKEN ? C.TOKEN : crypto.randomBytes(24).toString("hex");
+// The office key: other accounts on this Mac can reach 127.0.0.1 too, so outside --demo the page,
+// /events and the API need the key. It lives in ~/.agent-office/key (only you can read it) and the
+// start-up line prints a link with it; the first visit swaps it for a cookie. Kept across restarts
+// so an open tab or headset bookmark keeps working. The page's fire/hire token is the same key.
+const readKey = (f) => { try { const k = fs.readFileSync(f, "utf8").trim(); return /^[0-9a-f]{48}$/.test(k) && (fs.statSync(f).mode & 0o077) === 0 ? k : ""; } catch { return ""; } };
+function loadKey() {
+  const dir = path.join(os.homedir(), ".agent-office"), f = path.join(dir, "key");
+  const had = readKey(f); if (had) return had;
+  const k = crypto.randomBytes(24).toString("hex"), tmp = `${f}.${process.pid}.tmp`;
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(tmp, k + "\n", { mode: 0o600 }); fs.chmodSync(tmp, 0o600);
+  try { fs.linkSync(tmp, f); fs.unlinkSync(tmp); return k; }   // only one of two servers starting together makes it
+  catch { const other = readKey(f); if (other) { fs.unlinkSync(tmp); return other; } }
+  fs.renameSync(tmp, f); return k;
+}
+const LOCKED = require.main === module && !DEMO;
+if (LOCKED) TOKEN = loadKey();
+const cookieName = () => `office_key_${portOf()}`;
+function cookieOf(req) {
+  for (const part of String(req.headers.cookie || "").split(";")) { const i = part.indexOf("="); if (i > 0 && part.slice(0, i).trim() === cookieName()) return part.slice(i + 1).trim(); }
+  return "";
+}
+const keyed = (req) => !LOCKED || same(cookieOf(req), TOKEN);
+const fn = (o, n) => (o && typeof o[n] === "function" ? o[n] : null);
 
-const clip = (s, n) => { s = String(s || "").replace(/\s+/g, " ").trim(); return s.length > n ? s.slice(0, n - 1) + "…" : s; };
-const base = (p) => String(p || "").split(/[\\/]/).pop();
-
-// What a tool call means to someone watching
-function activity(name, input) {
-  input = input || {};
-  if (/^(Read|NotebookRead)$/.test(name)) return { kind: "read", file: base(input.file_path), text: "reading " + base(input.file_path) };
-  if (/^(Grep|Glob|ToolSearch)$/.test(name)) return { kind: "read", text: "searching for " + clip(input.pattern || input.query, 60) };
-  if (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) return { kind: "edit", file: base(input.file_path || input.notebook_path), text: "editing " + base(input.file_path || input.notebook_path) };
-  if (/^(Bash|PowerShell)$/.test(name)) {
-    const c = String(input.command || "").replace(/^\s*cd\s+("[^"]*"|\S+)\s*(&&|;|\n)\s*/, ""), look = /^(sed -n|cat|grep|rg|head|tail|ls|wc|git (diff|log|status|show))\b/.test(c) && !/<<|>\s*\S+\.(js|html|css)\b/.test(c);
-    const name = (c.match(/[\w.-]+\.(?:js|ts|tsx|jsx|py|rs|go|css|html|md|json)\b/) || [])[0];
-    if (look) return { kind: "read", file: name, text: input.description ? clip(input.description, 90) : name ? "looking through " + name : "looking around" };
-    // no description: say it plainly instead of showing a wall of shell
-    const prog = (c.match(/\b(python|node|npm|npx|bash|cargo|go|make)\b/) || [])[0], out = (c.match(/(?:cat|tee)\s*>?\s*[^\n]*?([\w.-]+\.\w{1,5})["']?\s*<</) || [])[1];
-    const what = clip(input.description || (c.length < 50 ? c : out ? "writing " + out : prog ? "running a " + prog + " script" : "running a command"), 90);
-    if (/\bgit\s+(commit|merge|rebase|cherry-pick|push)\b/.test(c)) return { kind: "git", text: what };
-    if (/\b(test|jest|vitest|pytest|playwright|electron|node --check|lint|tsc|sim\.js)\b/.test(c)) return { kind: "test", text: what };
-    const f = c.replace(/\w+\.\w+\(/g, "").match(/[\w.-]+\.(?:js|ts|tsx|jsx|py|rs|go|css|html|md|json)\b/);
-    return { kind: "run", file: f ? f[0] : undefined, text: what };
-  }
-  if (/^(WebSearch|WebFetch)$/.test(name)) return { kind: "web", text: "looking up " + clip(input.query || input.url, 60) };
-  if (/^(StructuredOutput|SubagentHandback)$/.test(name)) return { kind: "report", text: "handing in its report" };
-  return { kind: "run", text: "using " + name };
-}
-
-function titleOf(text, meta) {
-  // "Agent: Name | what it does" as the prompt's first line names the bubble
-  // (a workflow's agent label reads "Name: what it does", which works too)
-  const m = String(text || "").match(/^\s*Agent:\s*([^|\n]{1,40})\|\s*([^\n]{1,160})/m) || String(meta.label || meta.description || "").match(/^([^:\n]{1,20}):\s*(.{1,160})/);
-  if (m) return { name: m[1].trim(), task: m[2].trim() };
-  const d = meta.label || meta.description || clip(text, 60) || meta.agentType || "agent";
-  return { name: clip(d, 28), task: clip(d, 120) };
-}
-
-function feed(a, o) {
-  const t = Date.parse(o.timestamp || "") || 0; if (t) { a.last = Math.max(a.last, t); a.born = a.born ? Math.min(a.born, t) : t; }
-  const m = o.message; if (!m) return;
-  const c = m.content;
-  if (o.type === "user" && !a.named) {
-    const txt = typeof c === "string" ? c : Array.isArray(c) ? c.filter((b) => b.type === "text").map((b) => b.text).join("\n") : "";
-    if (txt) { Object.assign(a, titleOf(txt, a.meta)); a.named = true; }
-  }
-  if (o.type === "user" && Array.isArray(c)) for (const b of c) if (b.type === "tool_result") { if (b.is_error) a.errors++; if (a.kind !== "report") { a.kind = "think"; a.text = "thinking"; } }
-  if (o.type !== "assistant") return;
-  if (m.usage && m.id !== a.msg) { a.tokens += m.usage.output_tokens || 0; a.msg = m.id; }
-  let used = false;
-  if (Array.isArray(c)) for (const b of c) {
-    if (b.type === "tool_use") {
-      used = true; const act = activity(b.name, b.input); a.kind = act.kind; a.text = act.text; a.tools++;
-      if (act.file) { a.file = act.file; a.files[act.file] = (a.files[act.file] || 0) + 1; if (act.kind === "edit") a.edits++; }
-      a.log.push({ t, kind: act.kind, text: act.text, file: act.file }); if (a.log.length > 40) a.log.shift();
-    } else if (b.type === "text" && b.text.trim()) { a.said = clip(b.text, 220); }
-  }
-  a.done = !used && m.stop_reason === "end_turn" || a.kind === "report";
-}
-
-function readTail(file, a) {
-  let st; try { st = fs.statSync(file); } catch { return false; }
-  const T = tails.get(file) || { pos: 0, rest: Buffer.alloc(0) }; tails.set(file, T);
-  if (st.size <= T.pos) return false;
-  const fd = fs.openSync(file, "r"), buf = Buffer.alloc(st.size - T.pos);
-  let n = 0; try { n = fs.readSync(fd, buf, 0, buf.length, T.pos); } finally { fs.closeSync(fd); }
-  T.pos += n;
-  const all = Buffer.concat([T.rest, buf.subarray(0, n)]), cut = all.lastIndexOf(10);   // whole lines only
-  if (cut < 0) { T.rest = all; return false; }
-  T.rest = Buffer.from(all.subarray(cut + 1));
-  for (const line of all.subarray(0, cut).toString("utf8").split("\n")) { if (!line) continue; try { feed(a, JSON.parse(line)); } catch { /* a line we do not know */ } }
-  return true;
-}
-
-function walk(dir, out, depth) {
-  let list; try { list = fs.readdirSync(dir, { withFileTypes: true }); } catch { return out; }
-  for (const e of list) {
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) { if (depth > 0) walk(p, out, depth - 1); }
-    else if (/^agent-.*\.jsonl$/.test(e.name)) out.push(p);
-  }
-  return out;
-}
-function transcripts() {
-  const out = []; let projects; try { projects = fs.readdirSync(ROOT, { withFileTypes: true }); } catch { return out; }
-  for (const p of projects) {
-    if (!p.isDirectory()) continue;
-    let sessions; try { sessions = fs.readdirSync(path.join(ROOT, p.name), { withFileTypes: true }); } catch { continue; }
-    for (const s of sessions) if (s.isDirectory() && (!SESSION || s.name === SESSION)) walk(path.join(ROOT, p.name, s.name, "subagents"), out, 4);
-  }
-  return out;
-}
-const blank = (id, meta) => ({ id, meta, name: "agent", task: "", kind: "think", text: "starting up", file: "", files: {}, log: [], said: "", tokens: 0, tools: 0, edits: 0, errors: 0, born: 0, last: 0, done: false });
-let files = [], scanAt = 0;
-function poll() {
-  const now = Date.now(); let changed = false;
-  if (now - scanAt > 3000) { scanAt = now; files = transcripts().filter((f) => { if (tails.has(f)) return true; try { return fs.statSync(f).mtimeMs > START - SINCE; } catch { return false; } }); }
-  for (const f of files) {
-    const id = path.basename(f, ".jsonl"); let a = agents.get(id);
-    if (!a) { let meta = {}; try { meta = JSON.parse(fs.readFileSync(f.replace(/\.jsonl$/, ".meta.json"), "utf8")); } catch { /* none yet */ } a = blank(id, meta); agents.set(id, a); changed = true; }
-    if (readTail(f, a)) changed = true;
-  }
-  return changed;
-}
+// The page's view, plus fired/hired wherever transcripts.js has not passed them through yet:
+// from the agent itself (demo sets them) or from control.js (firedInfo).
 function view() {
-  const now = Date.now();
-  return { now, private: PRIVATE, demo: DEMO, agents: [...agents.values()].sort((a, b) => a.born - b.born).map((a, i) => {
-    const state = a.done ? "done" : now - a.last > IDLE_MS ? "quiet" : "working", o = { id: a.id, name: a.name, task: a.task, kind: a.kind, text: a.text, file: a.file, files: a.files, log: a.log, said: a.said, tokens: a.tokens, tools: a.tools, edits: a.edits, errors: a.errors, born: a.born, last: a.last, state };
-    if (PRIVATE) { const hide = { read: "reading", edit: "editing", run: "running a command", test: "testing", git: "saving work", web: "looking something up", think: "thinking", report: "handing in its report" }; if (/\s/.test(o.name)) o.name = "Agent " + (i + 1); o.text = hide[a.kind]; o.task = ""; o.said = ""; o.file = ""; o.files = {}; o.log = a.log.map((l) => ({ t: l.t, kind: l.kind, text: hide[l.kind] })); }
-    return o;
-  }) };
+  const v = T.view();
+  if (!v || !Array.isArray(v.agents)) return v;
+  const info = fn(C, "firedInfo");
+  let hired = {}; try { hired = (fn(C, "state") && C.state().hired) || {}; } catch { hired = {}; }
+  for (const o of v.agents) {
+    const a = T.agents.get(o.id) || {};
+    if (o.fired === undefined) {
+      let f = a.fired ? { firedAt: a.firedAt } : null;
+      if (!f && info) { try { f = info(o.id); } catch { f = null; } }
+      if (f) { o.fired = true; if (o.firedAt === undefined) o.firedAt = +f.firedAt || 0; }
+    }
+    if (o.hired === undefined && (a.hired || Object.prototype.hasOwnProperty.call(hired, o.id))) o.hired = true;
+  }
+  return v;
+}
+const clients = new Set();
+// every push is the whole state, so a tab that has not read the last one yet just skips this one
+function push() { const s = `data: ${JSON.stringify(view())}\n\n`; for (const c of clients) if (!c.writableNeedDrain) c.write(s); }
+
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png", ".json": "application/json; charset=utf-8" };
+const PUB = path.join(__dirname, "public"), INDEX = path.join(PUB, "index.html");
+const MAX_BODY = 16 * 1024;
+// The page only ever runs its own script files: HTML that slips into it from a transcript cannot run or call out
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const send = (res, status, obj) => { res.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" }); res.end(JSON.stringify(obj)); };
+const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const portOf = () => (server.address() && server.address().port) || PORT;
+// the token goes into index.html as <meta name="office-token">
+function withToken(html) {
+  const inj = fn(C, "injectToken");
+  if (inj) { try { const out = inj(html); if (typeof out === "string" && out.includes(TOKEN)) return out; } catch { /* fall back */ } }
+  return html.replace(/<meta charset="utf-8">/i, (m) => `${m}\n<meta name="office-token" content="${TOKEN}">`);
 }
 
-// --demo: a made-up crew on a made-up to-do app
-function demo() {
-  const crew = [["Pixel", "Draws the empty states"], ["Ledger", "Checks the totals"], ["Scout", "Looks for slow screens"], ["Patch", "Fixes the date picker"], ["Echo", "Writes the missing tests"], ["Harbor", "Reviews sign-in"], ["Quill", "Tidies the wording"], ["Rivet", "Splits the big component"], ["Moss", "Cleans up old styles"], ["Comet", "Speeds up search"], ["Sable", "Checks keyboard use"], ["Juno", "Reviews everyone's changes"]];
-  const F = ["app.js", "store.js", "search.js", "dates.js", "list.css", "auth.js", "app.test.js"], K = ["read", "read", "think", "edit", "edit", "test", "run", "git"];
-  const V = { read: "reading ", edit: "editing ", test: "testing ", run: "checking ", git: "saving work on ", think: "thinking about " };
-  crew.forEach(([name, task], i) => { const a = blank("demo-" + i, {}); Object.assign(a, { name, task, born: Date.now() - i * 4000, last: Date.now(), tokens: 400 + i * 650 }); agents.set(a.id, a); });
-  setInterval(() => { for (const a of agents.values()) { if (Math.random() > 0.35) continue; const k = K[Math.floor(Math.random() * K.length)], f = F[Math.floor(Math.random() * F.length)]; Object.assign(a, { kind: k, file: f, text: V[k] + f, last: Date.now(), tokens: a.tokens + Math.floor(Math.random() * 500), tools: a.tools + 1, edits: a.edits + (k === "edit") }); a.files[f] = (a.files[f] || 0) + 1; a.log.push({ t: Date.now(), kind: k, text: a.text, file: f }); if (a.log.length > 40) a.log.shift(); } push(); }, 900);
+// A write from our own page: right token, a local Origin (or Referer) on our port, a JSON body
+function allowed(req, port) {
+  if (!same(req.headers["x-office-token"] || "", TOKEN)) return false;
+  if (!/^application\/json\s*(;|$)/i.test(String(req.headers["content-type"] || ""))) return false;
+  const ours = [`http://localhost:${port}`, `http://127.0.0.1:${port}`], origin = req.headers.origin, ref = req.headers.referer;
+  if (origin !== undefined) return ours.includes(String(origin));
+  return typeof ref === "string" && ours.some((o) => ref === o || ref.startsWith(o + "/"));
 }
-function push() { const s = `data: ${JSON.stringify(view())}\n\n`; for (const c of clients) c.write(s); }
+// Each route returns { status, body }. control.js hands fire and hire to demo.js itself under --demo;
+// the rest goes to demo.js here, so a demo never touches a real file.
+const ROUTES = { fire: C.fire, hire: C.hire, staff: S.api };
+for (const what of ["message", "break", "section"]) ROUTES[what] = (DEMO ? D : O)[what];
+function api(req, res, url) {
+  const what = url.slice(5), run = Object.prototype.hasOwnProperty.call(ROUTES, what) ? ROUTES[what] : null;
+  if (!run) return send(res, 404, { ok: false, error: "not found" });
+  if (req.method !== "POST") { res.setHeader("Allow", "POST"); return send(res, 405, { ok: false, error: "use POST" }); }
+  if (!keyed(req) || !allowed(req, portOf())) { req.resume(); return send(res, 403, { ok: false, error: "forbidden" }); }
+  const chunks = []; let size = 0, over = false;
+  req.on("data", (d) => { if (over) return; size += d.length; if (size > MAX_BODY) { over = true; send(res, 413, { ok: false, error: "body too large" }); req.destroy(); } else chunks.push(d); });
+  req.on("error", () => {});
+  req.on("end", async () => {
+    if (over) return;
+    let body;
+    try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { return send(res, 400, { ok: false, error: "bad JSON" }); }
+    if (!body || typeof body !== "object" || Array.isArray(body)) return send(res, 400, { ok: false, error: "expected a JSON object" });
+    let status = 500, out = { ok: false, error: "failed" };
+    try { ({ status, body: out } = await run(body)); } catch (e) { console.error("agent-bubbles:", what, (e && e.message) || e); }
+    send(res, status, out);
+    if (status < 300) try { push(); } catch { /* the next push tries again */ }
+  });
+}
 
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8" };
-const PUB = path.join(__dirname, "public");
 const server = http.createServer((req, res) => {
   // only answer pages opened on this computer: transcripts are private
   const host = String(req.headers.host || "").replace(/:\d+$/, "");
   if (!["127.0.0.1", "localhost"].includes(host)) { res.writeHead(403); return res.end("local only"); }
-  const url = new URL(req.url, "http://localhost").pathname;
+  let full; try { full = new URL(req.url, "http://localhost"); } catch { res.writeHead(400); return res.end(); }   // "//" does not parse
+  const url = full.pathname;
+  // the start-up link: ?key=... becomes a cookie for this port, then a clean address
+  if (LOCKED && (url === "/" || url === "/index.html") && full.searchParams.has("key")) {
+    if (!same(full.searchParams.get("key") || "", TOKEN)) { res.writeHead(403, { "Content-Type": "text/plain; charset=utf-8" }); return res.end("Wrong key. Use the link agent-bubbles printed when it started."); }
+    res.writeHead(303, { Location: "/", "Set-Cookie": `${cookieName()}=${TOKEN}; Path=/; HttpOnly; SameSite=Strict; Max-Age=31536000`, "Cache-Control": "no-store" });
+    return res.end();
+  }
+  // decided from the file it ends up at: "/.//index.html" is the page too, and the page holds the key
+  const f = path.join(PUB, url === "/" ? "index.html" : path.normalize(url)), page = f === INDEX;
+  if ((page || url === "/events") && !keyed(req)) {
+    res.writeHead(401, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+    return res.end(`<!doctype html><meta charset="utf-8"><title>Agent Office</title><body style="font:18px system-ui;background:#111;color:#ddd;padding:3em"><h1>Agent Office is locked</h1><p>Open the link <b>agent-bubbles</b> printed when it started (it ends in <code>?key=…</code>).<br>You only need it once per browser.</p>`);
+  }
+  if (url === "/api" || url.startsWith("/api/")) return api(req, res, url);
+  if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, { Allow: "GET, HEAD" }); return res.end(); }
   if (url === "/events") {
     res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
-    clients.add(res); res.write(`data: ${JSON.stringify(view())}\n\n`); req.on("close", () => clients.delete(res)); return;
+    clients.add(res); res.write(`data: ${JSON.stringify(view())}\n\n`); res.on("close", () => clients.delete(res)); return;
   }
-  const f = path.join(PUB, url === "/" ? "index.html" : path.normalize(url));
   if (!f.startsWith(PUB + path.sep) || !TYPES[path.extname(f)]) { res.writeHead(404); return res.end(); }
-  fs.readFile(f, (e, d) => { if (e) { res.writeHead(404); return res.end(); } res.writeHead(200, { "Content-Type": TYPES[path.extname(f)], "Cache-Control": "no-store" }); res.end(d); });
+  fs.readFile(f, (e, d) => {
+    if (e) { res.writeHead(404); return res.end(); }
+    if (f === INDEX) d = Buffer.from(withToken(String(d)));
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(f)], "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", ...(f === INDEX && { "Content-Security-Policy": CSP }) }); res.end(d);
+  });
 });
-if (require.main === module) server.listen(PORT, "127.0.0.1", () => console.log(`agent-bubbles on http://localhost:${PORT}${DEMO ? " (demo)" : ""}`));
-if (require.main !== module) { /* loaded by the test */ } else if (DEMO) demo(); else { poll(); setInterval(() => { if (poll()) push(); }, 500); setInterval(push, 15000); }
-module.exports = { activity, titleOf, feed, blank, readTail };
+// control.js learns the flags and how to push; it must not spawn or write anything from this alone
+try { if (fn(C, "configure")) C.configure({ demo: DEMO, port: PORT, push, transcripts: T, staff: S }); S.configure({ demo: DEMO, transcripts: T }); if (!DEMO) O.configure(); } catch (e) { console.error("control.js configure failed:", e && e.message); }
+// The key is only printed to a terminal: started by a script or an agent, the output ends up in a log or transcript
+// and the address is 127.0.0.1: "localhost" may mean ::1 first, where another account could listen and collect the key
+const hello = () => DEMO ? `http://localhost:${PORT} (demo)` : process.stdout.isTTY ? `http://127.0.0.1:${PORT}/?key=${TOKEN}\n  (open this link once per browser; the key is in ~/.agent-office/key)`
+  : `http://127.0.0.1:${PORT}\n  (first visit in a browser: add /?key= and the text in ~/.agent-office/key)`;
+// an odd transcript must not take the server down; say each new problem once
+let lastErr = "";
+const safely = (f) => () => { try { f(); } catch (e) { const m = String((e && e.message) || e); if (m !== lastErr) console.error("agent-bubbles:", (lastErr = m)); } };
+function begin() {
+  console.log(`agent-bubbles on ${hello()}`);
+  if (DEMO) return D.demo(push, { crowd: CROWD });
+  safely(T.poll)(); safely(O.poll)(); setInterval(safely(() => { const seen = T.poll(), done = O.poll(), staff = S.poll(); if (seen || done || staff) push(); }), 500); setInterval(safely(push), 15000);
+}
+// Nothing is read or started before the port is ours: a second start on a busy port must not wake a hired run and then quit
+if (require.main === module) {
+  server.once("error", (e) => { console.error(e.code === "EADDRINUSE" ? `agent-bubbles: port ${PORT} is in use. Is the office open already? Else choose another with --port.` : `agent-bubbles: ${e.message}`); process.exit(1); });
+  server.listen(PORT, "127.0.0.1", begin);
+}
+// the old single-file API, for anything that still requires server.js
+module.exports = { server, push, clients, TOKEN, allowed, officeView: view, activity: T.activity, titleOf: T.titleOf, feed: T.feed, blank: T.blank, readTail: T.readTail, settle: T.settle, view: T.view, pollLeads: T.pollLeads, agents: T.agents, leads: T.leads, links: Links.links, touches: Links.touches, LINK_MS: Links.LINK_MS, HANDOFF_MS: Links.HANDOFF_MS };

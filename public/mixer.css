@@ -1,0 +1,47 @@
+/* The Sound button and its menu: the page's quiet slate, text 15px and up, targets 40px and up. */
+#soundBtn { display: inline-flex; align-items: center; gap: 8px; }
+#soundBtn .bars { display: inline-flex; align-items: flex-end; gap: 2px; width: 13px; height: 13px; }
+#soundBtn .bars i { width: 3px; height: 13px; background: currentColor; border-radius: 1px; transform: scaleY(0.45); transform-origin: bottom; transition: transform 0.3s; }
+#soundBtn .bars i:nth-child(2) { transform: scaleY(0.85); }
+#soundBtn.mute { color: var(--dim); }
+#soundBtn.mute .bars i { transform: scaleY(0.16); }
+#soundBtn.playing .bars i { animation: mixBar 1.1s ease-in-out infinite alternate; }
+#soundBtn.playing .bars i:nth-child(2) { animation-duration: 0.83s; animation-delay: -0.4s; }
+#soundBtn.playing .bars i:nth-child(3) { animation-duration: 1.37s; animation-delay: -0.9s; }
+@keyframes mixBar { from { transform: scaleY(0.25); } to { transform: scaleY(1); } }
+
+#mixer { position: fixed; z-index: 25; width: min(340px, calc(100vw - 16px)); overflow: hidden auto; padding: 6px 16px 12px; background: var(--panel); border: 2px solid var(--line); border-radius: 10px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); scrollbar-width: thin; scrollbar-color: #3d4b5d transparent; }
+#mixer[hidden] { display: none; }
+.mixRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 12px; padding: 6px 0 2px; }
+.mixAll { border-bottom: 1px solid var(--line); padding: 2px 0; margin-bottom: 4px; }
+.mixName { display: grid; align-content: center; min-height: 40px; cursor: pointer; line-height: 1.3; }
+.mixName b { font-weight: 700; }
+.mixAll b { font-size: 1.2em; font-weight: 800; }
+.mixName small { font-size: 15px; color: var(--dim); }
+#mixer input { margin: 0; cursor: pointer; }
+#mixer input:disabled { cursor: default; opacity: 0.5; }
+
+.sw { appearance: none; width: 48px; height: 40px; position: relative; border-radius: 13px; }
+.sw::before { content: ""; position: absolute; inset: 7px 0; border-radius: 13px; background: #2a3645; transition: background-color 0.15s; }
+.sw::after { content: ""; position: absolute; left: 4px; top: 11px; width: 18px; height: 18px; border-radius: 50%; background: var(--dim); transition: transform 0.15s, background-color 0.15s; }
+.sw:checked::before { background: #6d8098; }
+.sw:checked::after { transform: translateX(22px); background: var(--ink); }
+
+#mixer input[type="range"] { grid-column: 1 / -1; appearance: none; width: 100%; height: 40px; margin-top: -4px; background: none; }
+#mixer input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #9fb0c4 var(--v, 50%), #2a3645 var(--v, 50%)); }
+#mixer input[type="range"]::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(90deg, #9fb0c4 var(--v, 50%), #2a3645 var(--v, 50%)); }
+#mixer input[type="range"]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; margin-top: -8px; border-radius: 50%; background: var(--ink); border: 0; }
+#mixer input[type="range"]::-moz-range-thumb { width: 22px; height: 22px; border-radius: 50%; background: var(--ink); border: 0; }
+#mixer .mixRow.off input[type="range"], #mixer.off .mixRow:not(.mixAll), #mixer.off .mixStations, .mixStations.off { opacity: 0.5; }
+#mixer.off .mixRow.off input[type="range"] { opacity: 1; }
+#mixer :focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+
+.mixStations { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 2px 0 6px; }
+.mixStations label { position: relative; cursor: pointer; }
+.mixStations input { position: absolute; inset: 0; width: 100%; height: 100%; appearance: none; border-radius: 8px; }
+.mixStations span { display: grid; place-items: center; min-height: 40px; padding: 4px 8px; border: 1px solid #3d4b5d; border-radius: 8px; color: var(--dim); font-weight: 700; pointer-events: none; }
+.mixStations label:hover span { background: var(--bg2); }
+.mixStations input:checked + span { background: #223045; border-color: #8797aa; color: var(--ink); }
+body.big #mixer { width: min(400px, calc(100vw - 16px)); }
+body.big .mixName small { font-size: 18px; }
+@media (prefers-reduced-motion: reduce) { #soundBtn.playing .bars i { animation: none; } #mixer *, #mixer *::before, #mixer *::after, #soundBtn .bars i { transition: none; } }

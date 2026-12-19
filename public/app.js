@@ -1,111 +1,378 @@
-"use strict";
-const KIND = { think: ["thinking", "#9fb4c8"], read: ["reading", "#6fc3df"], edit: ["editing", "#ffc857"], run: ["running", "#b79cf0"], test: ["testing", "#7fd98b"], git: ["saving work", "#ff9770"], web: ["looking up", "#f29ac0"], report: ["reporting", "#ffffff"] };
-const $ = (id) => document.getElementById(id), cv = $("c"), ctx = cv.getContext("2d");
-const still = matchMedia("(prefers-reduced-motion: reduce)");
-let W = 0, H = 0, data = { agents: [] }, picked = null, hover = null, offset = 0;
-const bubbles = new Map(), files = new Map(), pops = [];
+// Agent Office: every agent is a worker at a desk, desks sit in department sections, one floor per project.
+// Under the floors is the lounge with the playground (life.js: breaks, the cat).
+// Draw order per frame: cached static layer, lights, decor, room highlight, doors and cabinets, then desks,
+// people and lounge furniture sorted by y, lounge lights, papers, vignette, then name plates and UI
+// (bubbles) so the vignette never dims a label. All motion is computed from time, never from frame counts.
+// This file: bootstrap, layout and the static layer, the render loop and the draw order. Motion is in
+// motion.js, link animations in linkfx.js, the side panel in panel.js, buttons and input in controls.js.
+import { layoutOffice, artFromFurniture, LOUNGE } from "./layout.js";
+import * as A from "./art.js";
+import * as S from "./sprites.js";
+import * as LG from "./sprites/lounge.js";
+import { setSections, DEPTS } from "./kinds.js";
+import { st, $, cv, ctx, still, workers, routes, papers, linkLog, names, easeOutCubic, easeInOutSine, clamp01, clock, kind, color, doing, clip, isLead, leadIn, leadOf, projectName } from "./state.js";
+import { FLY, MIX, spot, fxFor, doorOpen, drawerOpen, mixK, flashOf, step, syncWorkers, calmDown } from "./motion.js";
+import * as LFX from "./linkfx.js";
+import * as FX from "./fx.js";
+const { leadFloor, ingestLinks, lineAge, drawLinks, drawCarried, drawFlights } = LFX;
+import { stats, side, pick, pickSection } from "./panel.js";
+import { setFocus, initControls, projects } from "./controls.js";
+import { syncLife, stepLife, lifeItems, loungeAt, loungeWorkers, pastime, drawLifeUnder, drawLifeOver } from "./life.js";
+import { initCommand } from "./command.js";
+import { initMixer } from "./mixer.js";
+import { musicOn } from "./sound.js";
 
-$("key").innerHTML = Object.entries(KIND).filter(([k]) => k !== "report").map(([, [n, c]]) => `<span><i style="background:${c}"></i>${n}</span>`).join("");
-const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
-const short = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1) + "M" : n >= 1e3 ? (n / 1e3).toFixed(n < 1e4 ? 1 : 0) + "k" : String(n));
-const mins = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? s + "s" : s < 3600 ? Math.floor(s / 60) + "m" : Math.floor(s / 3600) + "h " + Math.floor(s % 3600 / 60) + "m"; };
-const color = (a) => (a.state === "done" ? "#5d8f86" : a.state === "quiet" ? "#51686b" : (KIND[a.kind] || KIND.think)[1]);
+// worker sprites draw the flail/run/carry frames themselves (workers.js), so fx.js skips its arms and box
+const FX_FRAMES = S.WORKER_FX_FRAMES === true;
+const CALM_FPS = 10, VOID = "#080c13", FOCUS_T = 0.45;
+// W x H: the canvas; VIEW_H: the part of it on screen. A floor plan taller than the window scrolls
+// (the #plan box) instead of being cut off; the canvas is then taller than VIEW_H.
+const plan = $("plan"), SCROLL_MAX = 1.5;       // a focused floor may be this much taller than the window to reach 2x art
+let W = 0, H = 0, VIEW_H = 0, DPR = 1, layoutKey = "", staticCv = null, laidFocus = null;
 
-function size() { const r = cv.getBoundingClientRect(), d = devicePixelRatio || 1; W = r.width; H = r.height; cv.width = W * d; cv.height = H * d; ctx.setTransform(d, 0, 0, d, 0, 0); }
-addEventListener("resize", size); size();
 
-function sync() {
-  const n = Math.max(1, data.agents.length), room = Math.sqrt(W * H / n) * 0.27, top = Math.max(1, ...data.agents.map((a) => a.tokens));
-  const live = new Set(), hot = new Map();
-  data.agents.forEach((a, i) => {
-    live.add(a.id); let b = bubbles.get(a.id);
-    if (!b) { const t = i * 2.4; b = { x: W / 2 + Math.cos(t) * W * 0.3, y: H + 60, vx: 0, vy: 0, r: 4, seed: i * 1.7, flash: 0 }; bubbles.set(a.id, b); }
-    if (b.tools !== undefined && a.tools > b.tools) { b.flash = 1; if (a.file && a.kind === "edit") pops.push({ from: a.id, file: a.file, t: 0, c: color(a) }); }
-    b.tools = a.tools; b.a = a; b.want = Math.max(15, Math.min(78, room * (0.62 + 0.5 * Math.sqrt(a.tokens / top)))) * (a.state === "done" ? 0.8 : 1);
-    if (a.state === "working") for (const f in a.files) hot.set(f, (hot.get(f) || 0) + a.files[f]);
-  });
-  for (const id of bubbles.keys()) if (!live.has(id)) bubbles.delete(id);
-  const pic = (f) => (/\.(png|jpe?g|gif|webp)$/i.test(f) ? 1 : 0);
-  const best = [...hot].sort((p, q) => pic(p[0]) - pic(q[0]) || q[1] - p[1]).slice(0, 8).map((p) => p[0]);   // the busiest files sit in the middle
-  for (const f of files.keys()) if (!best.includes(f)) files.delete(f);
-  best.forEach((f, i) => { const t = i / best.length * Math.PI * 2 - Math.PI / 2, F = files.get(f) || { x: W / 2, y: H / 2 }; F.tx = W / 2 + Math.cos(t) * W * (best.length > 1 ? 0.15 : 0); F.ty = H / 2 + Math.sin(t) * H * (best.length > 1 ? 0.19 : 0); files.set(f, F); });
-  side();
+// ---------- sizing, layout and the cached static layer ----------
+function size() {
+  // offsetWidth: the scroll bar, when there is one, covers the empty margin and changes no size
+  DPR = devicePixelRatio || 1; W = plan.offsetWidth; VIEW_H = plan.offsetHeight;
+  layoutKey = ""; relayout(); markDirty();
+}
+function fitCanvas(h) {
+  const cw = Math.max(1, Math.round(W * DPR)), ch = Math.max(1, Math.round(h * DPR));
+  H = h;
+  if (cv.style.height !== h + "px" || cv.style.width !== W + "px") { cv.style.width = W + "px"; cv.style.height = h + "px"; }
+  if (cv.width === cw && cv.height === ch) return;
+  cv.width = cw; cv.height = ch; cleared = true;
+  ctx.imageSmoothingEnabled = false;            // a resize resets context state
+}
+if (typeof ResizeObserver === "function") new ResizeObserver(size).observe(plan); else addEventListener("resize", size);
+// devicePixelRatio can change with no change in CSS size (window moved to another display, or into a
+// streamed one): watch the current resolution and re-arm the query after every change
+function watchDpr() {
+  const mq = matchMedia(`(resolution: ${devicePixelRatio || 1}dppx)`);
+  const on = () => { mq.removeEventListener("change", on); if (typeof S.clearCaches === "function") S.clearCaches(); size(); watchDpr(); };
+  mq.addEventListener("change", on);
+}
+watchDpr();
+
+function artScaleNow() {
+  if (st.office.zoom >= 1) return st.office.zoom;                   // Blender art: the layout picks a whole zoom
+  const d = st.office.floors[0] && st.office.floors[0].sections[0] && st.office.floors[0].sections[0].desks[0];
+  if (!d) return 1;
+  let s = S.artScale(d); if (!(s >= 1)) s = S.artScale(st.office.desk);
+  return Math.max(1, Math.floor(s) || 1);
 }
 
-function side() {
-  const A = data.agents, work = A.filter((a) => a.state === "working").length, done = A.filter((a) => a.state === "done").length;
-  $("stat").textContent = `${work} working, ${done} finished, ${short(A.reduce((s, a) => s + a.edits, 0))} edits, ${short(A.reduce((s, a) => s + a.tokens, 0))} tokens written`;
-  $("empty").hidden = A.length > 0;
-  const who = $("who"), a = A.find((x) => x.id === picked); who.replaceChildren();
-  if (a) {
-    const back = el("button", "Show all"); back.onclick = () => { picked = null; side(); };
-    who.append(back, el("h2", a.name), el("p", a.task), el("p", a.state === "done" ? `finished after ${mins(a.last - a.born)}` : a.state === "quiet" ? "quiet for a while" : a.text), el("p", `${a.tools} steps, ${a.edits} edits, ${short(a.tokens)} tokens, ${mins((a.state === "done" ? a.last : Date.now() - offset) - a.born)}`));
-    if (a.said) who.append(el("p", "“" + a.said + "”"));
-  } else who.append(el("h2", "What they're doing"), el("p", "Click a bubble to follow one agent."));
-  const rows = (a ? [a] : A).flatMap((x) => x.log.map((l) => ({ ...l, x }))).sort((p, q) => q.t - p.t).slice(0, 60), feed = $("feed");
-  const at = feed.scrollTop;
-  feed.replaceChildren(...rows.map((r) => {
-    const li = el("li"), b = el("button"), dot = el("span", null, "dot"), mid = el("span"); dot.style.background = (KIND[r.kind] || KIND.think)[1];
-    if (!a) mid.append(el("b", r.x.name + " ")); mid.append(el("em", r.text)); b.append(dot, mid, el("time", mins(Date.now() - offset - r.t))); b.onclick = () => { picked = r.x.id; side(); }; li.append(b); return li;
-  }));
-  feed.scrollTop = at;
+// The layout only changes when the agent list or the canvas size does, not every frame
+export function relayout() { layOut(); repaint(); }
+// A resized canvas is blank: fill it at once, not on the next frame, so it never flashes black
+let cleared = false;
+function repaint() { if (cleared) { cleared = false; draw(clock()); } }
+function layOut() {
+  const top = $("bar").offsetHeight, bottom = 12;
+  const fj = A.state.furniture ? A.furnitureJson() : null, art = fj ? artFromFurniture(fj) : null;   // null until the furniture has loaded
+  const key = [W, VIEW_H, DPR, top, bottom, art ? "art" : "", st.focus || "", JSON.stringify(st.data.sections || []), ...st.data.agents.map((a) => [a.id, a.project, a.dept].join("|"))].join(",");
+  if (key === layoutKey) return; layoutKey = key;
+  st.office = fitOffice({ x: 12, y: top, w: Math.max(0, W - 24), h: Math.max(0, VIEW_H - top - bottom) }, art);
+  fitCanvas(Math.max(VIEW_H, Math.ceil((st.office.bottom || 0) + bottom)));
+  if (laidFocus !== st.focus) { laidFocus = st.focus; plan.scrollTop = 0; }
+  st.sc = artScaleNow(); routes.clear(); plateRoom(); buildStatic(); markDirty();
+}
+// The office for this window. When the floors do not fit (or a focused floor would only be drawn at
+// 1x art), the lowest taller rect in which they do: the page then scrolls.
+let tall = "", crew = 0;                        // the window and head count that last needed a taller rect
+function fitOffice(rect, art) {
+  const was = st.office, sig = [rect.w, rect.h, st.focus].join(), n = st.data.agents.length;
+  const key = (o) => { tall = o.rect && o.rect.h > rect.h ? sig : ""; crew = o.sticky && tall ? Math.max(crew, n) : n; return o; };
+  if (art && tall === sig && n >= crew - Math.floor(crew / 10)) {       // about as many people: it did not fit before and will not now, so nobody moves
+    const o = layoutOffice(st.data.agents, was.rect, { focus: st.focus, sections: st.data.sections, lounge: true, prev: was, art });
+    if (o.sticky && !o.forced && o.narrow === 1 && o.zoom >= was.zoom) return key(o);
+  }
+  return key(searchFit(rect, art));
+}
+function searchFit(rect, art) {
+  const prev = st.office, at = (h, p, lounge = false) => layoutOffice(st.data.agents, { ...rect, h }, { focus: st.focus, sections: st.data.sections, lounge, prev: p, art });
+  const base = at(rect.h, prev, true), full = (o) => (o.lounge ? o : at(o.rect.h, null, true));   // heights are tried without the lounge, which goes below
+  if (!art || !base.floors.length || rect.h < 1) return base;
+  const lowest = (ok, top) => {
+    if (prev.rect && prev.rect.h > rect.h && prev.rect.h <= top) { const o = at(prev.rect.h, prev, true); if (o.sticky && ok(o)) return o; }   // nobody moves
+    let lo = rect.h, hi = Math.min(top, Math.round(rect.h * 1.5)), best = at(hi);
+    while (!ok(best)) { if (hi >= top) return null; lo = hi; hi = Math.min(top, Math.round(hi * 1.5)); best = at(hi); }
+    while (hi - lo > 24) { const mid = (lo + hi) >> 1, o = at(mid); if (ok(o)) { hi = mid; best = o; } else lo = mid; }
+    return best;
+  };
+  if (st.focus && base.zoom < 2) { const o = lowest((o) => !o.forced && o.zoom >= 2, Math.round(rect.h * SCROLL_MAX)); if (o) return full(o); }
+  // (and wide enough for its signs: a narrower section's sign would run over its neighbour)
+  const big = (base.forced || base.narrow < 1) && lowest((o) => !o.forced && o.narrow === 1, 12000);
+  return big ? full(big) : base;
+}
+// Scrolls what was picked into view when the plan is taller than the window: a person (at a desk, in the
+// lounge, or the lead), a section's room or the lounge. room: free px wanted above it (for a speech bubble)
+function show(b, room) {
+  if (!b || H <= VIEW_H) return;
+  const lo = b.y + b.h + 20 - VIEW_H, hi = b.y - st.office.rect.y - room;
+  if (plan.scrollTop < lo || plan.scrollTop > hi) plan.scrollTo({ top: Math.max(0, Math.round(lo > hi ? hi : (lo + hi) / 2)), behavior: still.matches ? "auto" : "smooth" });
+}
+export function reveal(id) {
+  if (!id) return;
+  const at = loungeAt(id, clock()), L = st.office.byId[id], lf = !L && st.office.floors.find((f) => f.lead && f.lead.id === id);
+  show(at ? { y: at.top, h: at.y - at.top } : L ? L.desk : lf && lf.lead, 70);
+}
+const roomOf = (s) => { const f = s && st.office.floors.find((o) => o.project === s.project); return (f && f.sections.find((o) => o.dept === s.dept)) || null; };
+addEventListener("office:pick", () => { if (st.section) show(roomOf(st.section), 10); else if (st.lounge && st.focus !== LOUNGE) show(st.office.lounge, 10); });
+// Widest a desk's name plate may be: its own width, plus the free room on both sides when it ends
+// a row (up to the section edge and a little into the gap), so short sections don't cut names to a stub
+const plateW = new Map();
+function plateRoom() {
+  plateW.clear();
+  for (const f of st.office.floors) for (const s of f.sections) for (const d of s.desks) {
+    const row = s.desks.filter((o) => o !== d && Math.abs(o.y - d.y) < 2);
+    const left = row.some((o) => Math.abs(o.x + o.w - d.x) < 2) ? 0 : d.x - s.x + 6;
+    let right = row.some((o) => Math.abs(d.x + d.w - o.x) < 2) ? 0 : s.x + s.w + 6 - (d.x + d.w);
+    const pr = (s.props || []).find((p) => p.y < d.y + d.h + 40 && p.y + p.h > d.y - 10 && p.x >= d.x + d.w);
+    if (pr) right = Math.min(right, pr.x - (d.x + d.w) - 2);                 // not over the furniture column
+    plateW.set(d.id, { w: d.w - 2 + 2 * Math.max(0, Math.min(left, right)), top: s.y + (s.band || 28) - 2 });   // top: never over the sign
+  }
+}
+function buildStatic() {
+  if (!staticCv) staticCv = document.createElement("canvas");
+  staticCv.width = cv.width; staticCv.height = cv.height;
+  const g = staticCv.getContext("2d", { alpha: false });
+  g.setTransform(DPR, 0, 0, DPR, 0, 0); g.imageSmoothingEnabled = false;
+  g.fillStyle = VOID; g.fillRect(0, 0, W, H);
+  if (st.office.desk) S.drawStatic(g, st.office);
+  // each floor's glass lead office is static too (drawStatic leaves it to this call)
+  if (st.office.desk && typeof S.drawLeadOffice === "function") for (const f of st.office.floors) if (f.lead) { g.save(); S.drawLeadOffice(g, f); g.restore(); }
+}
+// The lead as drawWorker sees it: seated at a cubicle-sized desk around its seat, so it gets the same
+// art scale as everyone else; typing while its main transcript is changing, otherwise idle (never "quiet")
+function leadDesk(lead) {
+  if (lead.desk && lead.desk.anchor) return { ...lead.desk, id: lead.id, facing: "down" };
+  const s = st.office.desk || 40;
+  return { id: lead.id, x: lead.seatX - s / 2, y: lead.seatY - Math.round(s * 0.3), w: s, h: s, seatX: lead.seatX, seatY: lead.seatY, facing: "down" };
+}
+function leadAgent(lead) {
+  const l = leadOf(lead.id) || { id: lead.id, name: "Lead", state: "quiet", text: "" }, working = l.state === "working";
+  return { ...l, id: lead.id, name: l.name || "Lead", role: "lead", dept: "general", state: working ? "working" : "idle", kind: working ? "edit" : "read" };
 }
 
-function step(dt, t) {
-  const B = [...bubbles.values()], sp = still.matches ? 0 : 1;
-  for (const F of files.values()) { F.x += (F.tx - F.x) * Math.min(1, dt * 3); F.y += (F.ty - F.y) * Math.min(1, dt * 3); }
-  B.forEach((b, i) => {
-    b.r += (b.want - b.r) * Math.min(1, dt * 3); b.flash = Math.max(0, b.flash - dt * 1.6);
-    // a ring around the files; agents drift toward the file they touch, finished ones sink
-    const ang = i / B.length * Math.PI * 2, done = b.a.state !== "working", F = files.get(b.a.file);
-    let hx = W / 2 + Math.cos(ang) * W * 0.36, hy = H / 2 + Math.sin(ang) * H * 0.32;
-    if (F && !done) { hx += (F.x - hx) * 0.2; hy += (F.y - hy) * 0.2; }
-    if (done) hy = H - b.r - 46;
-    b.vx += (hx - b.x) * dt * 1.1 + Math.sin(t * 0.7 + b.seed) * 5 * dt * sp; b.vy += (hy - b.y) * dt * 1.1 + Math.cos(t * 0.9 + b.seed * 2) * 8 * dt * sp;
-  });
-  for (let pass = 0; pass < 4; pass++) for (let i = 0; i < B.length; i++) {
-    for (let j = i + 1; j < B.length; j++) {
-      const p = B[i], q = B[j], dx = q.x - p.x || 0.01, dy = q.y - p.y, d = Math.hypot(dx, dy), gap = p.r + q.r + 20 - d;
-      if (gap > 0) { const k = gap / d * 0.5 * Math.min(1, dt * 12); p.x -= dx * k; p.y -= dy * k; q.x += dx * k; q.y += dy * k; }
+// ---------- data in ----------
+export function sync() {
+  const now = clock(), calm = still.matches;
+  setSections(st.data.sections);
+  st.byId = {}; for (const a of st.data.agents) { st.byId[a.id] = a; names.set(a.id, a.name); }
+  st.leads = Array.isArray(st.data.leads) ? st.data.leads : []; st.leadById = {}; for (const l of st.leads) if (l && l.id) st.leadById[l.id] = l;
+  stats();                                     // the stat line can change the bar height: update it before measuring
+  if (st.focus && st.focus !== LOUNGE && !projects().includes(st.focus)) setFocus(null);   // its floor emptied
+  if (st.section && !DEPTS[st.section.dept]) pickSection(null);                            // removed
+  layOut();
+  syncWorkers(now, calm);
+  ingestLinks(now);
+  syncLife(now);
+  if (st.picked && !st.byId[st.picked] && !st.leadById[st.picked]) st.picked = null;
+  st.first = false; side(); repaint(); markDirty();
+}
+
+// ---------- drawing ----------
+let drawNow = 0, artWait = true;            // artWait: an empty floor, not the old pixel art, until the Blender sheets are in
+const busyWith = (a) => (a.break?.state === "on" ? pastime(a.id) || "on a break" : doing(a));
+function glowFor(id) {
+  const a = st.byId[id]; if (!a || a.state === "done") return null;
+  const w = workers.get(id);
+  const alpha = 0.55 * (a.state === "quiet" ? 0.35 : 1);
+  if (!w) return { color: kind(a).color, alpha };
+  // base colours plus a mix factor, so sprites.js reuses cached glows instead of a gradient per frame
+  return { from: w.from, to: w.to, k: mixK(w, drawNow), alpha, flash: flashOf(w, drawNow) };
+}
+
+function draw(now) {
+  const calm = still.matches, tt = calm ? 0 : now;              // reduced motion: sprite time is frozen
+  drawNow = now;
+  if (typeof S.setDpr === "function") S.setDpr(DPR);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  if (staticCv && staticCv.width === cv.width && staticCv.height === cv.height) ctx.drawImage(staticCv, 0, 0);
+  else { ctx.fillStyle = VOID; ctx.fillRect(0, 0, cv.width, cv.height); }
+  if (artWait) { ctx.fillStyle = VOID; ctx.fillRect(0, 0, cv.width, cv.height); return; }
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.imageSmoothingEnabled = false;
+  if (!st.office.desk) { S.drawVignette(ctx, W, H); drawFade(now); return; }
+
+  ctx.save(); S.drawLights(ctx, st.office, glowFor, tt); ctx.restore();
+  if (typeof S.drawDecor === "function") { ctx.save(); S.drawDecor(ctx, st.office, tt, calm); ctx.restore(); ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over"; }
+  if (typeof S.drawProp === "function") {                          // department furniture (bookshelves, racks...)
+    for (const f of st.office.floors) for (const s of f.sections) for (const p of s.props || []) { ctx.save(); S.drawProp(ctx, p, tt, { still: calm, dept: s.dept }); ctx.restore(); }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  }
+
+  // the section or lounge room that is picked, and the one under the pointer
+  const L = st.office.lounge, lo = { still: calm, music: musicOn() };
+  const room = (r, mode, k) => {
+    if (r.lounge) { if (L && st.focus !== LOUNGE) S.drawRoomHighlight(ctx, L.rooms[r.lounge], mode, { k }); return; }
+    const s = roomOf(r.section); if (s) { S.drawRoomHighlight(ctx, s, mode, { k }); S.drawSignEdge(ctx, s, mode === "pick", k); }
+  };
+  const same = (a, b) => a && b && a.project === b.project && a.dept === b.dept;
+  if (st.section) room(st, "pick", 1);
+  if (st.hoverRoom && !same(st.hoverRoom.section, st.section)) room(st.hoverRoom, "hover", calm ? 1 : clamp01((now - st.hoverT0) / 0.12));
+  LG.drawLoungeBack(ctx, L, tt, lo);
+  drawLifeUnder(ctx, now);
+
+  for (const f of st.office.floors) {
+    const fx = fxFor(f.project);
+    S.drawDoor(ctx, f, calm ? 0 : doorOpen(fx, now));
+    ctx.save(); ctx.beginPath(); ctx.rect(f.x, f.y, f.w, f.h); ctx.clip();      // a low back wall: never above its floor
+    S.drawCabinet(ctx, f, calm ? 0 : drawerOpen(fx, now), calm ? fx.stack : 0); ctx.restore();
+  }
+
+  // y-sorted desks and workers: a desk sorts by its middle, a worker by its feet line, so a worker
+  // facing down (top row seat) is drawn before its desk and one facing up after it
+  const spots = new Map(), items = [];
+  for (const [id, w] of workers) { const a = st.byId[id], at = a && spot(id, w, now); if (at) { spots.set(id, at); items.push({ k: at.y, id, a, at }); } }
+  for (const f of st.office.floors) for (const s of f.sections) for (const d of s.desks) { const a = st.byId[d.id]; if (a) items.push({ k: d.anchor ? d.seatY + (d.facing === "up" ? -0.5 : 0.5) : d.y + d.h / 2, d, a }); }   // Blender: a down-facing desk hides its worker's legs
+  for (const f of st.office.floors) if (f.lead && f.lead.seatX != null) {
+    const ld = leadDesk(f.lead), la = leadAgent(f.lead);
+    if (leadIn(f)) items.push({ k: f.lead.seatY, lead: f.lead, ld, a: la });
+    if (typeof S.drawLeadDesk === "function") items.push({ k: f.lead.seatY + 0.01, leadFront: f, a: la });
+  }
+  if (L) for (const g of L.items) if (!g.flat && !g.hang) items.push({ k: g.anchor.y, furniture: g });
+  for (const it of lifeItems(now)) items.push(it);                 // people in the lounge, the cat, letters on desks
+  items.sort((p, q) => p.k - q.k);
+  for (const it of items) {
+    if (it.life) it.life(ctx, now);
+    else if (it.furniture) LG.drawLoungeItem(ctx, it.furniture, tt, lo);
+    else if (it.lead) S.drawWorker(ctx, it.lead.seatX, it.lead.seatY, it.ld, it.a, tt, { pose: "sit", still: calm, hover: st.hover === it.a.id });
+    else if (it.leadFront) S.drawLeadDesk(ctx, it.leadFront, it.a, tt, { still: calm, selected: st.picked === it.a.id });
+    else if (it.d) {
+      const w = workers.get(it.d.id), at = spots.get(it.d.id);
+      S.drawDesk(ctx, it.d, it.a, tt, {
+        flash: w ? flashOf(w, now) : 0,
+        mix: w ? { from: w.from, to: w.to, k: mixK(w, now) } : { from: kind(it.a).color, to: kind(it.a).color, k: 1 },
+        empty: !(w && at && at.inSeat), still: calm,               // empty: its worker is away (walking or gone)
+        ...(typeof FX.deskFx === "function" && FX.deskFx(it.d.id, now) || {}),
+      });
+    } else {
+      const seat = st.office.byId[it.id]; if (!seat) continue;
+      const at = it.at;
+      S.drawWorker(ctx, at.x, at.y, seat.desk, it.a, tt, { pose: at.pose, facing: at.facing, walkT: calm ? 0 : at.walkT, dip: calm ? 0 : at.dip, alpha: at.alpha, still: calm, empty: !at.inSeat, fire: at.fire, box: at.box, carry: at.carry, cheer: at.cheer, hover: st.hover === it.id });
     }
-    for (const F of files.values()) { const b = B[i], dx = b.x - F.x || 0.01, dy = b.y - F.y, d = Math.hypot(dx, dy), gap = b.r + 34 - d; if (gap > 0) { b.x += dx / d * gap * Math.min(1, dt * 8); b.y += dy / d * gap * Math.min(1, dt * 8); } }
+    ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
   }
-  for (const b of B) { b.vx *= Math.exp(-dt * 2.2); b.vy *= Math.exp(-dt * 2.2); b.x += b.vx * dt; b.y += b.vy * dt; b.x = Math.max(b.r + 6, Math.min(W - b.r - 6, b.x)); b.y = Math.max(b.r + 52, Math.min(Math.max(b.r + 52, H - b.r - 46), b.y)); }
-  for (const p of pops) p.t += dt * 1.3;
-  for (let i = pops.length - 1; i >= 0; i--) if (pops[i].t >= 1) pops.splice(i, 1);
+
+  if (L) { LG.drawLoungeDoor(ctx, L, calm ? 0 : doorOpen(fxFor(LOUNGE), now)); LG.drawLoungeLights(ctx, L, tt, lo); }
+
+  for (const p of papers) {
+    const L = st.office.byId[p.id]; if (!L) continue;
+    const k = (now - p.t0) / FLY; if (k < 0 || k >= 1) continue;
+    const e = easeOutCubic(k), d = L.desk, c = L.floor.cabinet, x0 = d.x + d.w / 2, y0 = d.y + d.h / 2;
+    const mx = (x0 + c.x) / 2, my = Math.max(L.floor.y + 8, (y0 + c.y) / 2 - Math.max(24, 0.35 * Math.hypot(c.x - x0, c.y - y0))), u = 1 - e;   // arc stays inside its floor
+    const x = u * u * x0 + 2 * u * e * mx + e * e * c.x, y = u * u * y0 + 2 * u * e * my + e * e * c.y;
+    S.drawPaper(ctx, Math.round(x / st.sc) * st.sc, Math.round(y / st.sc) * st.sc, e * 1.25 * Math.PI * 2, 1 - 0.15 * e);
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  drawLinks(now, calm);
+  if (!calm) { drawCarried(spots); drawFlights(now); }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  if (typeof FX.drawFx === "function") { ctx.save(); FX.drawFx(ctx, now, spots, calm, { fxFrames: FX_FRAMES }); ctx.restore(); }
+  drawLifeOver(ctx, now);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+
+  S.drawVignette(ctx, W, H);
+
+  // Labels after the vignette so it never dims them; their boxes keep link chips off them
+  const labelBoxes = [];
+  for (const f of st.office.floors) for (const s of f.sections) labelBoxes.push({ x: s.x, y: s.y - 4, w: Math.min(s.w, 260), h: (s.band || 28) + 6 });
+  for (const f of st.office.floors) for (const s of f.sections) for (const d of s.desks) {
+    const a = st.byId[d.id]; if (!a) continue;
+    const box = S.drawPlate(ctx, d, a, { selected: d.id === st.picked, hover: d.id === st.hover, maxW: (plateW.get(d.id) || {}).w, top: (plateW.get(d.id) || {}).top, plateH: st.office.plateH });
+    if (box && Number.isFinite(box.x)) labelBoxes.push(box);
+  }
+  st.labelBoxes = labelBoxes;
+  if (L) {
+    const here = loungeWorkers(now), moves = (p) => p.moving || p.pose === "walk";
+    S.drawTags(ctx, here.filter((p) => !moves(p) && p.alpha >= 1 && st.byId[p.id]).map((p) => ({ ...p, selected: p.id === st.picked, hover: p.id === st.hover })), L.zoom, { passing: here.filter(moves) });
+  }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  if (typeof LFX.drawLinkChips === "function") { ctx.save(); LFX.drawLinkChips(); ctx.restore(); }
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+
+  // UI: hover shows name and activity; the followed agent shows its latest words
+  const headTop = (x, y, desk, a, o) => { const h = typeof S.workerHead === "function" ? S.workerHead(ctx, x, y, desk, a, tt, o) : null; return h ? h.top - 4 : y - 12 * st.sc; };
+  const tip = (id, text) => {
+    const a = st.byId[id], L = st.office.byId[id], away = loungeAt(id, now); if (!a || !L || a.fired) return;
+    if (away) { S.drawBubble(ctx, Math.round(away.x), Math.round(away.top - 4), text, color(a)); return; }
+    const at = spots.get(id) || { x: L.desk.seatX, y: L.desk.seatY };
+    S.drawBubble(ctx, Math.round(at.x), Math.round(headTop(at.x, at.y, L.desk, a, { pose: at.pose || "sit", facing: at.facing, still: calm, empty: at.inSeat === false })), text, color(a));
+  };
+  const leadTip = (id) => {
+    const lf = leadFloor(id); if (!lf || !lf.office) return;
+    const l = leadOf(id) || {}, lead = lf.f.lead;
+    S.drawBubble(ctx, Math.round(lead.seatX), Math.round(headTop(lead.seatX, lead.seatY, leadDesk(lead), leadAgent(lead), { pose: "sit", still: calm })), `${l.name || "Lead"}: ${l.text ? clip(l.text, 70) : l.state === "working" ? "working" : "quiet"}`, "#cfe7e2");
+  };
+  if (st.picked && st.picked !== st.hover && st.byId[st.picked]) { const a = st.byId[st.picked]; tip(st.picked, a.said && a.break?.state !== "on" ? clip(a.said, 70) : `${a.name}: ${busyWith(a)}`); }
+  else if (st.picked && st.picked !== st.hover && isLead(st.picked)) leadTip(st.picked);
+  if (st.hover && st.byId[st.hover]) { const a = st.byId[st.hover]; tip(st.hover, `${a.name}: ${busyWith(a)}`); }
+  else if (st.hover && isLead(st.hover)) leadTip(st.hover);
+  ctx.globalAlpha = 1; ctx.globalCompositeOperation = "source-over";
+  drawFade(now);
+}
+// Floor focus switch: the old view, captured just before the relayout, fades out over the new one
+function drawFade(now) {
+  if (!st.fadeCv) return;
+  const k = (now - st.fadeT0) / FOCUS_T;
+  if (k >= 1 || k < 0 || st.fadeCv.width !== cv.width || st.fadeCv.height !== cv.height || still.matches) { st.fadeCv = null; return; }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1 - easeInOutSine(k); ctx.drawImage(st.fadeCv, 0, 0); ctx.restore();
 }
 
-function fit(text, max) { if (ctx.measureText(text).width <= max) return text; while (text.length > 1 && ctx.measureText(text + "…").width > max) text = text.slice(0, -1); return text + "…"; }
-
-function draw(t) {
-  const g = ctx.createRadialGradient(W / 2, H * 0.45, 20, W / 2, H * 0.45, Math.max(W, H) * 0.7); g.addColorStop(0, "#1d464b"); g.addColorStop(1, "#10262b"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  const B = [...bubbles.values()];
-  for (const b of B) { const F = files.get(b.a.file); if (!F || b.a.state !== "working") continue; ctx.strokeStyle = color(b.a); ctx.globalAlpha = 0.22 + b.flash * 0.6; ctx.lineWidth = 1.5 + b.flash * 2; ctx.beginPath(); ctx.moveTo(b.x, b.y); ctx.quadraticCurveTo((b.x + F.x) / 2 + (F.y - b.y) * 0.12, (b.y + F.y) / 2 - (F.x - b.x) * 0.12, F.x, F.y); ctx.stroke(); }
-  ctx.globalAlpha = 1; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-  for (const [name, F] of files) { ctx.font = "600 12px ui-monospace, Consolas, monospace"; const w = ctx.measureText(name).width + 20; ctx.fillStyle = "#0d2024"; ctx.strokeStyle = "#3b6a6e"; ctx.lineWidth = 1; ctx.beginPath(); ctx.roundRect(F.x - w / 2, F.y - 13, w, 26, 6); ctx.fill(); ctx.stroke(); ctx.fillStyle = "#dcebe4"; ctx.fillText(name, F.x, F.y + 1); }
-  for (const p of pops) { const b = bubbles.get(p.from), F = files.get(p.file); if (!b || !F) continue; ctx.fillStyle = p.c; ctx.beginPath(); ctx.arc(b.x + (F.x - b.x) * p.t, b.y + (F.y - b.y) * p.t, 5 * (1 - p.t * 0.4), 0, 7); ctx.fill(); }
-  for (const b of B) {
-    const a = b.a, c = color(a), on = a.state === "working", wob = still.matches || !on ? 0 : Math.sin(t * 2 + b.seed) * 0.025, r = b.r;
-    ctx.save(); ctx.translate(b.x, b.y); ctx.save(); ctx.scale(1 + wob, 1 - wob);
-    const s = ctx.createRadialGradient(-r * 0.3, -r * 0.4, r * 0.1, 0, 0, r); s.addColorStop(0, c + "55"); s.addColorStop(0.75, c + "2e"); s.addColorStop(1, c + "90");
-    ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fillStyle = "#17393ee0"; ctx.fill(); ctx.fillStyle = s; ctx.fill(); ctx.strokeStyle = c; ctx.lineWidth = a.id === picked ? 4 : a.id === hover ? 3 : 1.5 + b.flash * 2; ctx.stroke();
-    ctx.fillStyle = "rgba(255,255,255,.55)"; ctx.beginPath(); ctx.ellipse(-r * 0.42, -r * 0.56, r * 0.2, r * 0.09, -0.6, 0, 7); ctx.fill();
-    // a face: eyes look at the file in hand, and close when the work is done
-    const F = files.get(a.file), an = F ? Math.atan2(F.y - b.y, F.x - b.x) : Math.PI / 2, ex = r * 0.2, ey = -r * 0.22, blink = !on || (!still.matches && (t * 0.7 + b.seed) % 4 < 0.1);
-    for (const sx of [-1, 1]) { if (blink) { ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(sx * ex, ey, r * 0.09, 0.2, Math.PI - 0.2); ctx.stroke(); } else { ctx.fillStyle = "#fff"; ctx.beginPath(); ctx.arc(sx * ex, ey, r * 0.13, 0, 7); ctx.fill(); ctx.fillStyle = "#10262b"; ctx.beginPath(); ctx.arc(sx * ex + Math.cos(an) * r * 0.05, ey + Math.sin(an) * r * 0.05, r * 0.065, 0, 7); ctx.fill(); } }
-    ctx.restore();
-    ctx.fillStyle = "#fff"; ctx.font = `650 ${Math.max(11, Math.min(17, r * 0.27))}px ui-rounded, "Segoe UI", system-ui, sans-serif`; ctx.fillText(fit(a.name, r * 1.75), 0, r * 0.2);
-    ctx.font = `${Math.max(10, Math.min(12.5, r * 0.2))}px ui-rounded, "Segoe UI", system-ui, sans-serif`; ctx.fillStyle = "#e2efea"; ctx.fillText(a.state === "done" ? "finished" : a.state === "quiet" ? "quiet" : (KIND[a.kind] || KIND.think)[0], 0, r * 0.52);
-    ctx.restore();
+// ---------- loop: one rAF, paused while hidden; reduced motion redraws on change only, at most 10 fps ----------
+let raf = 0, dirty = true, lastDraw = -1;
+function animating(now) {
+  if (st.fadeCv) return true;
+  if (typeof FX.fxAnimating === "function" && FX.fxAnimating(now)) return true;
+  for (const e of linkLog) if (lineAge(e, now) >= 0) return true;
+  for (const w of workers.values()) if (w.phase === "fadein" || w.phase === "fadeout" || (w.mixT0 >= 0 && now - w.mixT0 < MIX)) return true;
+  return false;
+}
+// The one you picked goes to the lounge or comes back: keep them in view
+let followed = null, wasAway = false;
+function follow() {
+  const away = (workers.get(st.picked) || {}).phase === "away";
+  if (st.picked === followed && away !== wasAway) reveal(st.picked);
+  followed = st.picked; wasAway = away;
+}
+function frame(ms) {
+  raf = 0;
+  const now = ms / 1000; step(now); const alive = stepLife(now); follow();
+  if (!still.matches) { draw(now); dirty = false; lastDraw = now; schedule(); return; }
+  if (dirty || alive || animating(now)) {
+    if (now - lastDraw >= 1 / CALM_FPS) { draw(now); dirty = false; lastDraw = now; }
+    schedule();
   }
 }
-let last = 0;
-function frame(ms) { const t = ms / 1000, dt = Math.min(0.05, t - last); last = t; step(dt, t); draw(t); requestAnimationFrame(frame); }
-requestAnimationFrame(frame);
+export function schedule() { if (!raf && !document.hidden) raf = requestAnimationFrame(frame); }
+export function markDirty() { dirty = true; schedule(); }
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { if (raf) cancelAnimationFrame(raf); raf = 0; } else markDirty();
+});
+still.addEventListener("change", () => {
+  if (still.matches) calmDown();
+  side(true); markDirty();
+});
 
-const at = (e) => { const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top; for (const [id, b] of bubbles) if (Math.hypot(b.x - x, b.y - y) < b.r) return id; return null; };
-cv.addEventListener("pointermove", (e) => { hover = at(e); cv.style.cursor = hover ? "pointer" : "default"; });
-cv.addEventListener("click", (e) => { picked = at(e); side(); });
+// the Blender sheets arrive after the first frame: lay the office out again with them, then redraw
+const onArt = () => { const was = st.office; relayout(); if (was === st.office) buildStatic(); markDirty(); };   // the same plan, with sheets it was drawn without
+const artDone = () => { if (artWait) { artWait = false; cleared = true; onArt(); } };
+A.ready.then(artDone, artDone); setTimeout(artDone, 5000);          // failed or very slow: the pixel art after all
+A.onArtLoad(onArt); document.addEventListener("office:art", markDirty);
+document.addEventListener("office:static", () => { buildStatic(); markDirty(); });
+initControls(); initCommand(); document.querySelector(".bar .tools").append(initMixer()); size(); side(true);
 const es = new EventSource("/events");
-es.onmessage = (e) => { data = JSON.parse(e.data); offset = Date.now() - data.now; sync(); };
-es.onerror = () => { $("stat").textContent = "lost the connection, trying again"; };
+es.onmessage = (e) => { offline(false); st.data = JSON.parse(e.data); st.offset = Date.now() - st.data.now; sync(); };
+es.onerror = () => offline(true);
+// Without the server the office stands still: say so over the plan, not just in the bar (a short hiccup is not worth it)
+let lost = 0;
+function offline(on) {
+  if (!on) { clearTimeout(lost); lost = 0; $("offline").hidden = true; document.body.classList.remove("offline"); return; }
+  if (lost) return;
+  lost = setTimeout(() => {
+    $("offline").firstChild.textContent = es.readyState === EventSource.CLOSED ? "The office does not let this page in any more. Open the link it printed when it started." : "The office server is not answering. What you see is from before. Trying again.";
+    $("offline").hidden = false; document.body.classList.add("offline");
+  }, 1200);
+}

@@ -1,0 +1,87 @@
+/* The prompt bar under the office. Big targets (52px) and 16px text: it is used through a headset. */
+.tank .plan { bottom: var(--command-h, 0px); height: auto; }
+.tank .key { bottom: calc(var(--command-h, 0px) + 10px); }
+#command { position: absolute; inset: auto 0 0; z-index: 6; font-size: 16px; }
+#command form { display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px; background: var(--panel); border-top: 2px solid var(--line); }
+#command button { min-height: 52px; flex: none; padding: 4px 16px; background: var(--bg2); border: 2px solid #3d4b5d; border-radius: 10px; color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; transition: background-color 0.12s, border-color 0.12s, transform 0.12s; }
+#command button:hover { background: #223045; }
+#command button:active { transform: translateY(1px); }
+#command button[aria-disabled="true"] { opacity: 0.55; cursor: default; }
+#command :focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+
+#command .to { width: clamp(150px, 24%, 250px); display: grid; align-content: center; text-align: left; line-height: 1.25; padding-inline: 14px; }
+#command .to span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#command .to small { font: inherit; font-weight: 600; color: var(--dim); margin-right: 6px; }
+#command .to .place { color: var(--dim); font-weight: 600; font-size: 15px; }
+#command textarea { flex: 1 1 0; min-width: 0; min-height: 52px; max-height: min(40vh, 260px); resize: none; overflow-y: auto; scrollbar-width: thin; padding: 12px 14px; line-height: 24px; background: var(--bg); color: var(--ink); border: 2px solid #3d4b5d; border-radius: 10px; font: inherit; line-height: 1.5; }
+#command textarea::placeholder { color: #8996a5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#command textarea.live, #command .mic[aria-pressed="true"] { border-color: var(--focus); }
+#command .mic { display: flex; align-items: center; gap: 8px; min-width: 108px; padding-inline: 14px; }
+#command .mic[aria-pressed="true"] { background: var(--focus); color: #14100a; }
+#command .send { min-width: 84px; background: #dfe7f0; border-color: #dfe7f0; color: #10161f; }
+#command .send:hover { background: #fff; }
+
+/* one line of what will happen, or what did; it floats over the floor, so nothing moves */
+#command .strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: fit-content; max-width: calc(100% - 24px); margin: 0 12px 10px; padding: 6px 6px 6px 16px; background: var(--panel); border: 2px solid #3d4b5d; border-radius: 12px; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5); }
+#command .strip[hidden], #command .picker[hidden] { display: none; }
+#command .strip p { flex: 1 1 24ch; margin: 0; padding: 8px 10px 8px 0; max-width: 60ch; font-weight: 600; overflow-wrap: anywhere; }
+#command .strip button { min-height: 44px; border-width: 1px; }
+#command .strip.bad { border-color: #8d4a4a; }
+#command .strip.live { border-color: var(--focus); }
+#command .check::before { content: ""; display: inline-block; width: 18px; height: 18px; margin-right: 10px; vertical-align: -3px; border: 2px solid var(--dim); border-radius: 5px; }
+#command .check[aria-pressed="true"]::before { border-color: var(--ink); background: var(--ink); box-shadow: inset 0 0 0 3px var(--bg2); }
+#command .wave { display: flex; align-items: center; gap: 4px; height: 28px; margin-right: 6px; }
+#command .wave b { width: 5px; height: 8px; border-radius: 3px; background: var(--focus); }
+#command .starting .wave b { background: var(--dim); }
+
+#command .picker { position: absolute; left: 12px; bottom: 100%; margin-bottom: 10px; width: min(440px, calc(100% - 24px)); padding: 10px; background: var(--panel); border: 2px solid #3d4b5d; border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); z-index: 2; }
+#command .picker { bottom: calc(var(--command-h, 74px) + 2px); }
+#command .picker input { width: 100%; min-height: 48px; padding: 8px 12px; background: var(--bg); color: var(--ink); border: 2px solid #3d4b5d; border-radius: 10px; font: inherit; }
+#command .list { max-height: min(52vh, 460px); margin-top: 8px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3d4b5d transparent; }
+#command .list h3 { margin: 10px 10px 2px; font-size: 15px; font-weight: 700; color: var(--dim); }
+#command .list p { margin: 12px 10px; color: var(--dim); }
+#command .list [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 44px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+#command .list [role="option"] b { flex: none; max-width: 60%; }
+#command .list [role="option"] span { color: var(--dim); text-align: right; overflow: hidden; text-overflow: ellipsis; }
+#command .list [role="option"]:hover { background: #141d2a; }
+#command .list [role="option"][aria-selected="true"] { background: #223045; }
+
+body.big #command { font-size: 19px; }
+body.big #command .to .place, body.big #command .list h3 { font-size: 18px; }
+body.big #command form button { min-height: 60px; }
+body.big #command textarea { min-height: 60px; }
+.toasts { bottom: 96px; }
+body:has(#command .strip:not([hidden])) .toasts { bottom: 176px; }        /* above that line, not over it */
+body.big:has(#command .strip:not([hidden])) .toasts { bottom: 200px; }
+
+/* narrow office: who it goes to gets its own line */
+@container office (max-width: 620px) {
+  #command form { flex-wrap: wrap; }
+  #command .to { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 44px; }
+  #command textarea { flex-basis: 150px; }
+  #command .mic { min-width: 52px; padding-inline: 12px; }
+  #command .mic span { display: none; }
+}
+/* large text in a small window: the mic's word makes room for who it goes to */
+@container office (max-width: 700px) {
+  body.big #command .to { width: 34%; }
+  body.big #command .mic { min-width: 60px; }
+  body.big #command .mic span { display: none; }
+}
+.tank { container: office / inline-size; }
+
+@media (prefers-reduced-motion: no-preference) {
+  #command .strip { animation: cmd-up 0.18s ease-out; }
+  #command .strip.nudge { animation: cmd-nudge 0.35s ease-out; }
+  #command .to.moved { animation: cmd-moved 0.9s ease-out; }
+  #command .wave b { animation: cmd-wave 1.4s ease-in-out infinite; animation-delay: calc(var(--i, 0) * 0.12s); }
+  #command .wave b:nth-child(2) { --i: 1; } #command .wave b:nth-child(3) { --i: 2; } #command .wave b:nth-child(4) { --i: 3; } #command .wave b:nth-child(5) { --i: 4; }
+  #command .hearing .wave b { --tall: 26px; animation-duration: 0.6s; }
+  #command .starting .wave b { animation: none; }
+  #command .picker { animation: cmd-up 0.14s ease-out; }
+}
+@media (prefers-reduced-motion: reduce) { #command button { transition: none; } #command .hearing .wave b { height: 22px; } }
+@keyframes cmd-up { from { opacity: 0; transform: translateY(8px); } }
+@keyframes cmd-nudge { 25% { transform: translateX(-6px); } 60% { transform: translateX(5px); } }
+@keyframes cmd-moved { from { border-color: var(--focus); box-shadow: 0 0 0 3px rgba(255, 213, 154, 0.35); } }
+@keyframes cmd-wave { 50% { height: var(--tall, 14px); } }

@@ -1,2 +1,9 @@
 node_modules/
 *.log
+.agents/
+
+# Blender art build: scratch renders, quick/partial builds, scene files
+art/tmp/
+art/__pycache__/
+*.blend
+*.blend1

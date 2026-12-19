@@ -1,0 +1,4350 @@
+{
+ "version": 1,
+ "sheets": {
+  "1": "furniture_1x.png",
+  "2": "furniture_2x.png"
+ },
+ "pxPerUnit": 56.0,
+ "camTiltDeg": 50.0,
+ "projection": {
+  "xPerUnit": 56.0,
+  "yPerUnitDepth": 35.996,
+  "yPerUnitHeight": 42.898,
+  "formula": "screen = origin + (x*xPerUnit, -(y*yPerUnitDepth + z*yPerUnitHeight)) * scale; world Y points away from the camera"
+ },
+ "conventions": [
+  "Sprite rects (x, y, w, h) are 1x sheet pixels; on the 2x sheet multiply everything by 2.",
+  "anchor = where the sprite's world origin lands inside its rect. Draw at (X - anchor.x*scale, Y - anchor.y*scale).",
+  "Furniture origins are footprint centres on the floor; props sit on desk slots; fx items are free-floating.",
+  "points.* are offsets in 1x px from the anchor (dx right, dy down), x2 at 2x. Arrays are lists of points.",
+  "detected.*['1x'|'2x'] are measured from the pixels at that scale: rects [dx, dy, w, h], spots [cx, cy, w, h, paletteName], offsets from the anchor at that scale.",
+  "Pieces with the same group origin (cubicle, review, lead) are drawn at the same screen point, in the order of compositions.*",
+  "tile 'x' sprites repeat every footprint width (wall runs); tile 'y' repeat vertically (side walls); floor tiles repeat in x and y.",
+  "translucent sprites contain partial alpha (glass, smoke, scorch); draw with normal alpha blending."
+ ],
+ "compositions": {
+  "cubicle_up": [
+   "cub_shell",
+   "pinboard",
+   "desk_up",
+   "<props on desk_up slots>",
+   "chair_up_base",
+   "<worker type_up at desk_up.points.seat>",
+   "chair_up_back"
+  ],
+  "cubicle_down": [
+   "cub_shell",
+   "pinboard",
+   "chair_down",
+   "<worker type_down at desk_down.points.seat>",
+   "desk_down",
+   "<props on desk_down slots>"
+  ],
+  "cubicle_empty_up": [
+   "cub_shell",
+   "pinboard",
+   "desk_up",
+   "chair_up"
+  ],
+  "review": [
+   "review_chairs_far",
+   "<workers facing down at review_table.points.seatsFar>",
+   "review_table",
+   "review_chairs_near_base",
+   "<workers facing up at review_table.points.seatsNear>",
+   "review_chairs_near_back"
+  ],
+  "lead_up": [
+   "lead_desk_up",
+   "lead_chair_up_base",
+   "<lead worker type_up at lead_desk_up.points.seat>",
+   "lead_chair_up_back"
+  ],
+  "lead_down": [
+   "lead_chair_down",
+   "<lead worker type_down at lead_desk_down.points.seat>",
+   "lead_desk_down"
+  ],
+  "door": [
+   "door_closed | door_ajar | door_open (same origin; segment of a wall run)"
+  ]
+ },
+ "anims": {
+  "plant": [
+   "plant_0",
+   "plant_1"
+  ],
+  "smoke": [
+   "smoke_0",
+   "smoke_1",
+   "smoke_2"
+  ],
+  "door": [
+   "door_closed",
+   "door_ajar",
+   "door_open"
+  ],
+  "leadDoor": [
+   "lead_door_closed",
+   "lead_door_ajar",
+   "lead_door_open"
+  ],
+  "filing": [
+   "filing_closed",
+   "filing_open"
+  ]
+ },
+ "colors": {
+  "screen": [
+   29,
+   42,
+   58
+  ],
+  "glass": [
+   156,
+   196,
+   228
+  ],
+  "lampGlow": [
+   255,
+   226,
+   160
+  ],
+  "ledGreen": [
+   109,
+   255,
+   160
+  ],
+  "ledAmber": [
+   255,
+   201,
+   90
+  ],
+  "ledBlue": [
+   106,
+   200,
+   255
+  ],
+  "plate": [
+   217,
+   223,
+   230
+  ],
+  "ember": [
+   255,
+   138,
+   61
+  ]
+ },
+ "palette": {
+  "ink": [
+   10,
+   14,
+   21
+  ],
+  "desktop.0": [
+   76,
+   59,
+   46
+  ],
+  "desktop.1": [
+   106,
+   84,
+   66
+  ],
+  "desktop.2": [
+   121,
+   96,
+   76
+  ],
+  "deskfront.0": [
+   52,
+   40,
+   29
+  ],
+  "deskfront.1": [
+   74,
+   58,
+   44
+  ],
+  "deskfront.2": [
+   85,
+   67,
+   51
+  ],
+  "panel.0": [
+   35,
+   44,
+   56
+  ],
+  "panel.1": [
+   52,
+   64,
+   79
+  ],
+  "panel.2": [
+   60,
+   74,
+   90
+  ],
+  "cap.0": [
+   60,
+   72,
+   88
+  ],
+  "cap.1": [
+   85,
+   101,
+   122
+  ],
+  "cap.2": [
+   97,
+   115,
+   139
+  ],
+  "bezel.0": [
+   25,
+   30,
+   38
+  ],
+  "bezel.1": [
+   38,
+   45,
+   56
+  ],
+  "bezel.2": [
+   44,
+   52,
+   65
+  ],
+  "monback.0": [
+   32,
+   38,
+   48
+  ],
+  "monback.1": [
+   48,
+   56,
+   69
+  ],
+  "monback.2": [
+   56,
+   65,
+   79
+  ],
+  "kbd.0": [
+   29,
+   35,
+   44
+  ],
+  "kbd.1": [
+   44,
+   52,
+   64
+  ],
+  "kbd.2": [
+   51,
+   60,
+   74
+  ],
+  "metal.0": [
+   63,
+   69,
+   79
+  ],
+  "metal.1": [
+   89,
+   97,
+   110
+  ],
+  "metal.2": [
+   102,
+   111,
+   125
+  ],
+  "seat.0": [
+   40,
+   48,
+   61
+  ],
+  "seat.1": [
+   58,
+   69,
+   86
+  ],
+  "seat.2": [
+   67,
+   79,
+   98
+  ],
+  "chairback.0": [
+   53,
+   64,
+   80
+  ],
+  "chairback.1": [
+   75,
+   90,
+   112
+  ],
+  "chairback.2": [
+   86,
+   103,
+   127
+  ],
+  "cork.0": [
+   100,
+   77,
+   53
+  ],
+  "cork.1": [
+   138,
+   108,
+   76
+  ],
+  "cork.2": [
+   157,
+   123,
+   87
+  ],
+  "paper.0": [
+   167,
+   162,
+   149
+  ],
+  "paper.1": [
+   228,
+   221,
+   204
+  ],
+  "paper.2": [
+   255,
+   250,
+   231
+  ],
+  "leaf.0": [
+   56,
+   112,
+   77
+  ],
+  "leaf.1": [
+   79,
+   154,
+   108
+  ],
+  "leaf.2": [
+   90,
+   175,
+   123
+  ],
+  "leaf2.0": [
+   41,
+   90,
+   62
+  ],
+  "leaf2.1": [
+   60,
+   125,
+   88
+  ],
+  "leaf2.2": [
+   69,
+   142,
+   101
+  ],
+  "pot.0": [
+   112,
+   71,
+   50
+  ],
+  "pot.1": [
+   154,
+   100,
+   72
+  ],
+  "pot.2": [
+   175,
+   114,
+   83
+  ],
+  "mug.0": [
+   157,
+   152,
+   142
+  ],
+  "mug.1": [
+   214,
+   208,
+   194
+  ],
+  "mug.2": [
+   242,
+   235,
+   220
+  ],
+  "card.0": [
+   128,
+   100,
+   64
+  ],
+  "card.1": [
+   176,
+   138,
+   90
+  ],
+  "card.2": [
+   199,
+   157,
+   103
+  ],
+  "steel.0": [
+   100,
+   107,
+   116
+  ],
+  "steel.1": [
+   138,
+   148,
+   159
+  ],
+  "steel.2": [
+   157,
+   168,
+   180
+  ],
+  "brass.0": [
+   147,
+   118,
+   52
+  ],
+  "brass.1": [
+   201,
+   162,
+   74
+  ],
+  "brass.2": [
+   227,
+   184,
+   85
+  ],
+  "wall.0": [
+   31,
+   38,
+   50
+  ],
+  "wall.1": [
+   46,
+   56,
+   72
+  ],
+  "wall.2": [
+   53,
+   65,
+   83
+  ],
+  "wallcap.0": [
+   44,
+   53,
+   66
+  ],
+  "wallcap.1": [
+   63,
+   75,
+   93
+  ],
+  "wallcap.2": [
+   72,
+   86,
+   106
+  ],
+  "skirt.0": [
+   23,
+   29,
+   38
+  ],
+  "skirt.1": [
+   35,
+   43,
+   55
+  ],
+  "skirt.2": [
+   41,
+   50,
+   63
+  ],
+  "alu.0": [
+   80,
+   89,
+   101
+  ],
+  "alu.1": [
+   111,
+   124,
+   140
+  ],
+  "alu.2": [
+   126,
+   141,
+   159
+  ],
+  "door.0": [
+   65,
+   49,
+   34
+  ],
+  "door.1": [
+   91,
+   70,
+   50
+  ],
+  "door.2": [
+   104,
+   80,
+   58
+  ],
+  "doorpanel.0": [
+   76,
+   59,
+   41
+  ],
+  "doorpanel.1": [
+   106,
+   83,
+   60
+  ],
+  "doorpanel.2": [
+   121,
+   95,
+   69
+  ],
+  "screen": [
+   29,
+   42,
+   58
+  ],
+  "inkline": [
+   20,
+   26,
+   36
+  ],
+  "paperf": [
+   232,
+   226,
+   210
+  ],
+  "textline": [
+   154,
+   163,
+   174
+  ],
+  "redmark": [
+   216,
+   69,
+   58
+  ],
+  "note_y": [
+   242,
+   214,
+   117
+  ],
+  "note_t": [
+   159,
+   216,
+   203
+  ],
+  "note_p": [
+   236,
+   159,
+   176
+  ],
+  "note_w": [
+   236,
+   230,
+   214
+  ],
+  "book0.0": [
+   100,
+   52,
+   50
+  ],
+  "book0.1": [
+   138,
+   74,
+   72
+  ],
+  "book0.2": [
+   157,
+   85,
+   83
+  ],
+  "book1.0": [
+   52,
+   76,
+   100
+  ],
+  "book1.1": [
+   74,
+   106,
+   138
+  ],
+  "book1.2": [
+   85,
+   121,
+   157
+  ],
+  "book2.0": [
+   68,
+   92,
+   60
+  ],
+  "book2.1": [
+   95,
+   127,
+   85
+  ],
+  "book2.2": [
+   108,
+   144,
+   97
+  ],
+  "book3.0": [
+   128,
+   100,
+   52
+  ],
+  "book3.1": [
+   176,
+   138,
+   74
+  ],
+  "book3.2": [
+   199,
+   157,
+   85
+  ],
+  "book4.0": [
+   77,
+   64,
+   100
+  ],
+  "book4.1": [
+   108,
+   90,
+   138
+  ],
+  "book4.2": [
+   123,
+   103,
+   157
+  ],
+  "book5.0": [
+   122,
+   71,
+   41
+  ],
+  "book5.1": [
+   168,
+   100,
+   60
+  ],
+  "book5.2": [
+   190,
+   114,
+   69
+  ],
+  "book6.0": [
+   44,
+   80,
+   86
+  ],
+  "book6.1": [
+   63,
+   111,
+   120
+  ],
+  "book6.2": [
+   72,
+   126,
+   136
+  ],
+  "book7.0": [
+   88,
+   92,
+   98
+  ],
+  "book7.1": [
+   122,
+   127,
+   136
+  ],
+  "book7.2": [
+   139,
+   144,
+   154
+  ],
+  "panelseam": [
+   45,
+   56,
+   70
+  ],
+  "keys": [
+   59,
+   69,
+   84
+  ],
+  "logo": [
+   79,
+   92,
+   110
+  ],
+  "tablet.0": [
+   28,
+   32,
+   38
+  ],
+  "tablet.1": [
+   42,
+   47,
+   56
+  ],
+  "tablet.2": [
+   49,
+   54,
+   65
+  ],
+  "tablet_area": [
+   58,
+   68,
+   86
+  ],
+  "tablet_keys": [
+   70,
+   82,
+   106
+  ],
+  "chartcard.0": [
+   164,
+   167,
+   172
+  ],
+  "chartcard.1": [
+   223,
+   228,
+   234
+  ],
+  "chartcard.2": [
+   252,
+   255,
+   255
+  ],
+  "bar#4f8fe0": [
+   79,
+   143,
+   224
+  ],
+  "bar#5fb8a8": [
+   95,
+   184,
+   168
+  ],
+  "bar#e0a84f": [
+   224,
+   168,
+   79
+  ],
+  "clipb.0": [
+   100,
+   76,
+   50
+  ],
+  "clipb.1": [
+   138,
+   106,
+   72
+  ],
+  "clipb.2": [
+   157,
+   121,
+   83
+  ],
+  "redpen.0": [
+   152,
+   40,
+   32
+  ],
+  "redpen.1": [
+   208,
+   58,
+   48
+  ],
+  "redpen.2": [
+   235,
+   67,
+   56
+  ],
+  "notebook.0": [
+   44,
+   68,
+   92
+  ],
+  "notebook.1": [
+   63,
+   95,
+   127
+  ],
+  "notebook.2": [
+   72,
+   108,
+   144
+  ],
+  "nb_band": [
+   31,
+   47,
+   64
+  ],
+  "tea": [
+   168,
+   116,
+   60
+  ],
+  "tape": [
+   210,
+   184,
+   138
+  ],
+  "mugblue.0": [
+   64,
+   92,
+   122
+  ],
+  "mugblue.1": [
+   90,
+   127,
+   168
+  ],
+  "mugblue.2": [
+   103,
+   144,
+   190
+  ],
+  "coffee": [
+   78,
+   51,
+   36
+  ],
+  "soil": [
+   58,
+   42,
+   32
+  ],
+  "shelfwood.0": [
+   66,
+   49,
+   37
+  ],
+  "shelfwood.1": [
+   93,
+   70,
+   54
+  ],
+  "shelfwood.2": [
+   106,
+   80,
+   62
+  ],
+  "shelfback.0": [
+   40,
+   29,
+   22
+  ],
+  "shelfback.1": [
+   58,
+   44,
+   34
+  ],
+  "shelfback.2": [
+   67,
+   51,
+   40
+  ],
+  "rack.0": [
+   23,
+   28,
+   35
+  ],
+  "rack.1": [
+   35,
+   42,
+   52
+  ],
+  "rack.2": [
+   41,
+   49,
+   60
+  ],
+  "rackunit.0": [
+   34,
+   41,
+   51
+  ],
+  "rackunit.1": [
+   50,
+   59,
+   73
+  ],
+  "rackunit.2": [
+   58,
+   68,
+   84
+  ],
+  "racktop.0": [
+   29,
+   35,
+   44
+  ],
+  "racktop.1": [
+   44,
+   52,
+   64
+  ],
+  "racktop.2": [
+   51,
+   60,
+   74
+  ],
+  "rackvent": [
+   26,
+   32,
+   41
+  ],
+  "led_g": [
+   109,
+   255,
+   160
+  ],
+  "led_a": [
+   255,
+   201,
+   90
+  ],
+  "led_b": [
+   106,
+   200,
+   255
+  ],
+  "easel.0": [
+   76,
+   59,
+   46
+  ],
+  "easel.1": [
+   106,
+   84,
+   66
+  ],
+  "easel.2": [
+   121,
+   96,
+   76
+  ],
+  "chartpaper.0": [
+   164,
+   167,
+   172
+  ],
+  "chartpaper.1": [
+   223,
+   228,
+   234
+  ],
+  "chartpaper.2": [
+   252,
+   255,
+   255
+  ],
+  "locker.0": [
+   53,
+   76,
+   92
+  ],
+  "locker.1": [
+   75,
+   106,
+   128
+  ],
+  "locker.2": [
+   86,
+   121,
+   145
+  ],
+  "lockerdoor.0": [
+   62,
+   87,
+   104
+  ],
+  "lockerdoor.1": [
+   88,
+   121,
+   143
+  ],
+  "lockerdoor.2": [
+   101,
+   138,
+   162
+  ],
+  "lockvent": [
+   44,
+   60,
+   74
+  ],
+  "locktag": [
+   223,
+   228,
+   234
+  ],
+  "lockertop.0": [
+   42,
+   62,
+   76
+  ],
+  "lockertop.1": [
+   61,
+   87,
+   106
+  ],
+  "lockertop.2": [
+   70,
+   99,
+   121
+  ],
+  "wbframe.0": [
+   102,
+   111,
+   121
+  ],
+  "wbframe.1": [
+   141,
+   153,
+   166
+  ],
+  "wbframe.2": [
+   160,
+   173,
+   188
+  ],
+  "wblegs.0": [
+   76,
+   83,
+   92
+  ],
+  "wblegs.1": [
+   106,
+   116,
+   128
+  ],
+  "wblegs.2": [
+   121,
+   132,
+   145
+  ],
+  "wbface": [
+   217,
+   224,
+   230
+  ],
+  "marker#d8453a": [
+   216,
+   69,
+   58
+  ],
+  "marker#3a68c8": [
+   58,
+   104,
+   200
+  ],
+  "marker#2f8f5a": [
+   47,
+   143,
+   90
+  ],
+  "wbblue": [
+   58,
+   104,
+   200
+  ],
+  "rtable.0": [
+   67,
+   52,
+   41
+  ],
+  "rtable.1": [
+   94,
+   74,
+   60
+  ],
+  "rtable.2": [
+   107,
+   85,
+   69
+  ],
+  "rtleg.0": [
+   44,
+   33,
+   27
+  ],
+  "rtleg.1": [
+   63,
+   49,
+   41
+  ],
+  "rtleg.2": [
+   72,
+   57,
+   48
+  ],
+  "rackpost.0": [
+   90,
+   98,
+   107
+  ],
+  "rackpost.1": [
+   125,
+   135,
+   148
+  ],
+  "rackpost.2": [
+   142,
+   153,
+   168
+  ],
+  "rackshelf.0": [
+   68,
+   75,
+   84
+  ],
+  "rackshelf.1": [
+   95,
+   105,
+   117
+  ],
+  "rackshelf.2": [
+   108,
+   120,
+   133
+  ],
+  "boxlabel": [
+   232,
+   226,
+   210
+  ],
+  "box2.0": [
+   104,
+   112,
+   121
+  ],
+  "box2.1": [
+   143,
+   154,
+   166
+  ],
+  "box2.2": [
+   162,
+   175,
+   188
+  ],
+  "mbleg.0": [
+   52,
+   40,
+   29
+  ],
+  "mbleg.1": [
+   74,
+   58,
+   44
+  ],
+  "mbleg.2": [
+   85,
+   67,
+   51
+  ],
+  "felt.0": [
+   42,
+   52,
+   64
+  ],
+  "felt.1": [
+   61,
+   74,
+   90
+  ],
+  "felt.2": [
+   70,
+   85,
+   103
+  ],
+  "sw#e07a5f": [
+   224,
+   122,
+   95
+  ],
+  "sw#f2cc8f": [
+   242,
+   204,
+   143
+  ],
+  "sw#81b29a": [
+   129,
+   178,
+   154
+  ],
+  "sw#3d5a80": [
+   61,
+   90,
+   128
+  ],
+  "sw#e0aaff": [
+   224,
+   170,
+   255
+  ],
+  "sw#98c1d9": [
+   152,
+   193,
+   217
+  ],
+  "photo#6d8fb0": [
+   109,
+   143,
+   176
+  ],
+  "photo#c9a27a": [
+   201,
+   162,
+   122
+  ],
+  "photo#7aa58a": [
+   122,
+   165,
+   138
+  ],
+  "photo#b07a8a": [
+   176,
+   122,
+   138
+  ],
+  "ribbon": [
+   224,
+   168,
+   79
+  ],
+  "bigpot.0": [
+   88,
+   64,
+   50
+  ],
+  "bigpot.1": [
+   122,
+   90,
+   72
+  ],
+  "bigpot.2": [
+   139,
+   103,
+   83
+  ],
+  "potband.0": [
+   67,
+   49,
+   40
+  ],
+  "potband.1": [
+   94,
+   70,
+   58
+  ],
+  "potband.2": [
+   107,
+   80,
+   67
+  ],
+  "stem.0": [
+   64,
+   77,
+   41
+  ],
+  "stem.1": [
+   90,
+   107,
+   60
+  ],
+  "stem.2": [
+   103,
+   122,
+   69
+  ],
+  "cooler.0": [
+   135,
+   141,
+   148
+  ],
+  "cooler.1": [
+   185,
+   193,
+   202
+  ],
+  "cooler.2": [
+   209,
+   218,
+   228
+  ],
+  "coolerrecess.0": [
+   53,
+   60,
+   71
+  ],
+  "coolerrecess.1": [
+   75,
+   85,
+   99
+  ],
+  "coolerrecess.2": [
+   86,
+   97,
+   113
+  ],
+  "tapc": [
+   106,
+   200,
+   255
+  ],
+  "taph": [
+   255,
+   122,
+   106
+  ],
+  "drip.0": [
+   63,
+   69,
+   79
+  ],
+  "drip.1": [
+   89,
+   97,
+   110
+  ],
+  "drip.2": [
+   102,
+   111,
+   125
+  ],
+  "water.0": [
+   80,
+   122,
+   157
+  ],
+  "water.1": [
+   111,
+   168,
+   214
+  ],
+  "water.2": [
+   126,
+   190,
+   242
+  ],
+  "waterhi": [
+   168,
+   208,
+   238
+  ],
+  "cups.0": [
+   164,
+   167,
+   172
+  ],
+  "cups.1": [
+   223,
+   228,
+   234
+  ],
+  "cups.2": [
+   252,
+   255,
+   255
+  ],
+  "printer.0": [
+   107,
+   114,
+   124
+  ],
+  "printer.1": [
+   148,
+   157,
+   170
+  ],
+  "printer.2": [
+   168,
+   178,
+   193
+  ],
+  "printerdark.0": [
+   77,
+   83,
+   92
+  ],
+  "printerdark.1": [
+   107,
+   116,
+   128
+  ],
+  "printerdark.2": [
+   122,
+   132,
+   145
+  ],
+  "printerlid.0": [
+   89,
+   96,
+   104
+  ],
+  "printerlid.1": [
+   124,
+   133,
+   144
+  ],
+  "printerlid.2": [
+   141,
+   151,
+   163
+  ],
+  "ppanel.0": [
+   40,
+   46,
+   56
+  ],
+  "ppanel.1": [
+   58,
+   66,
+   80
+  ],
+  "ppanel.2": [
+   67,
+   76,
+   92
+  ],
+  "pscreen": [
+   58,
+   127,
+   174
+  ],
+  "sofa.0": [
+   44,
+   70,
+   83
+  ],
+  "sofa.1": [
+   63,
+   98,
+   116
+  ],
+  "sofa.2": [
+   72,
+   112,
+   132
+  ],
+  "sofacush.0": [
+   52,
+   81,
+   97
+  ],
+  "sofacush.1": [
+   74,
+   113,
+   134
+  ],
+  "sofacush.2": [
+   85,
+   129,
+   152
+  ],
+  "pillow.0": [
+   147,
+   112,
+   43
+  ],
+  "pillow.1": [
+   201,
+   154,
+   62
+  ],
+  "pillow.2": [
+   227,
+   175,
+   71
+  ],
+  "leadtop.0": [
+   88,
+   58,
+   38
+  ],
+  "leadtop.1": [
+   122,
+   82,
+   56
+  ],
+  "leadtop.2": [
+   139,
+   94,
+   65
+  ],
+  "leadbody.0": [
+   55,
+   35,
+   25
+  ],
+  "leadbody.1": [
+   78,
+   52,
+   38
+  ],
+  "leadbody.2": [
+   89,
+   60,
+   44
+  ],
+  "leather.0": [
+   41,
+   32,
+   28
+  ],
+  "leather.1": [
+   59,
+   47,
+   42
+  ],
+  "leather.2": [
+   68,
+   54,
+   49
+  ],
+  "leather2.0": [
+   53,
+   42,
+   36
+  ],
+  "leather2.1": [
+   76,
+   61,
+   53
+  ],
+  "leather2.2": [
+   87,
+   70,
+   61
+  ],
+  "lampglow": [
+   255,
+   226,
+   160
+  ],
+  "leaddrawer.0": [
+   64,
+   43,
+   31
+  ],
+  "leaddrawer.1": [
+   90,
+   62,
+   46
+  ],
+  "leaddrawer.2": [
+   103,
+   71,
+   53
+  ],
+  "lampshade.0": [
+   32,
+   80,
+   60
+  ],
+  "lampshade.1": [
+   47,
+   111,
+   85
+  ],
+  "lampshade.2": [
+   54,
+   126,
+   97
+  ],
+  "frame.0": [
+   147,
+   118,
+   52
+  ],
+  "frame.1": [
+   201,
+   162,
+   74
+  ],
+  "frame.2": [
+   227,
+   184,
+   85
+  ],
+  "photo": [
+   122,
+   165,
+   200
+  ],
+  "leadinset.0": [
+   64,
+   43,
+   31
+  ],
+  "leadinset.1": [
+   90,
+   62,
+   46
+  ],
+  "leadinset.2": [
+   103,
+   71,
+   53
+  ],
+  "nameplate": [
+   42,
+   35,
+   32
+  ],
+  "glass": [
+   156,
+   196,
+   228
+  ],
+  "glass_hi": [
+   220,
+   239,
+   255
+  ],
+  "glass_band": [
+   188,
+   214,
+   234
+  ],
+  "void": [
+   12,
+   17,
+   25
+  ],
+  "leadinset2.0": [
+   100,
+   68,
+   47
+  ],
+  "leadinset2.1": [
+   138,
+   96,
+   68
+  ],
+  "leadinset2.2": [
+   157,
+   109,
+   78
+  ],
+  "plate": [
+   217,
+   223,
+   230
+  ],
+  "wainscot": [
+   41,
+   50,
+   63
+  ],
+  "winframe.0": [
+   60,
+   72,
+   88
+  ],
+  "winframe.1": [
+   85,
+   101,
+   122
+  ],
+  "winframe.2": [
+   97,
+   115,
+   139
+  ],
+  "sill.0": [
+   66,
+   77,
+   89
+  ],
+  "sill.1": [
+   93,
+   107,
+   124
+  ],
+  "sill.2": [
+   106,
+   122,
+   141
+  ],
+  "sky0": [
+   27,
+   42,
+   76
+  ],
+  "sky1": [
+   22,
+   35,
+   63
+  ],
+  "sky2": [
+   17,
+   27,
+   51
+  ],
+  "city": [
+   12,
+   20,
+   38
+  ],
+  "citylit": [
+   232,
+   196,
+   106
+  ],
+  "star": [
+   212,
+   221,
+   242
+  ],
+  "moon": [
+   239,
+   230,
+   196
+  ],
+  "doorframe.0": [
+   44,
+   53,
+   66
+  ],
+  "doorframe.1": [
+   63,
+   75,
+   93
+  ],
+  "doorframe.2": [
+   72,
+   86,
+   106
+  ],
+  "doorinset.0": [
+   80,
+   61,
+   44
+  ],
+  "doorinset.1": [
+   111,
+   86,
+   64
+  ],
+  "doorinset.2": [
+   126,
+   98,
+   74
+  ],
+  "filing.0": [
+   77,
+   86,
+   95
+  ],
+  "filing.1": [
+   108,
+   119,
+   131
+  ],
+  "filing.2": [
+   123,
+   135,
+   149
+  ],
+  "filingdr.0": [
+   88,
+   97,
+   106
+  ],
+  "filingdr.1": [
+   122,
+   134,
+   146
+  ],
+  "filingdr.2": [
+   139,
+   152,
+   166
+  ],
+  "filelabel": [
+   232,
+   226,
+   210
+  ],
+  "filingin.0": [
+   63,
+   71,
+   79
+  ],
+  "filingin.1": [
+   89,
+   99,
+   110
+  ],
+  "filingin.2": [
+   102,
+   113,
+   125
+  ],
+  "drawerdark": [
+   42,
+   48,
+   56
+  ],
+  "folder#d8b46a": [
+   216,
+   180,
+   106
+  ],
+  "folder#e4ddcc": [
+   228,
+   221,
+   204
+  ],
+  "folder#9fd8cb": [
+   159,
+   216,
+   203
+  ],
+  "manila.0": [
+   158,
+   131,
+   76
+  ],
+  "manila.1": [
+   216,
+   180,
+   106
+  ],
+  "manila.2": [
+   244,
+   204,
+   121
+  ],
+  "envelope.0": [
+   169,
+   161,
+   143
+  ],
+  "envelope.1": [
+   230,
+   220,
+   196
+  ],
+  "envelope.2": [
+   255,
+   249,
+   222
+  ],
+  "envline": [
+   185,
+   173,
+   146
+  ],
+  "boxseam": [
+   138,
+   106,
+   68
+  ],
+  "ash.0": [
+   77,
+   74,
+   70
+  ],
+  "ash.1": [
+   107,
+   104,
+   98
+  ],
+  "ash.2": [
+   122,
+   118,
+   112
+  ],
+  "ash2.0": [
+   54,
+   52,
+   49
+  ],
+  "ash2.1": [
+   77,
+   74,
+   70
+  ],
+  "ash2.2": [
+   88,
+   85,
+   80
+  ],
+  "char.0": [
+   28,
+   24,
+   22
+  ],
+  "char.1": [
+   42,
+   37,
+   34
+  ],
+  "char.2": [
+   49,
+   43,
+   40
+  ],
+  "ember": [
+   255,
+   138,
+   61
+  ],
+  "smoke.0": [
+   100,
+   104,
+   116
+  ],
+  "smoke.1": [
+   138,
+   144,
+   160
+  ],
+  "smoke.2": [
+   157,
+   163,
+   181
+  ],
+  "scorch2": [
+   44,
+   36,
+   31
+  ],
+  "scorch1": [
+   26,
+   21,
+   18
+  ],
+  "floor_wood.base": [
+   58,
+   48,
+   41
+  ],
+  "floor_wood.alt": [
+   55,
+   46,
+   39
+  ],
+  "floor_wood.seam": [
+   43,
+   35,
+   30
+  ],
+  "floor_wood.grain": [
+   51,
+   42,
+   36
+  ],
+  "floor_carpet.base": [
+   43,
+   53,
+   67
+  ],
+  "floor_carpet.alt": [
+   45,
+   55,
+   70
+  ],
+  "floor_carpet.seam": [
+   40,
+   49,
+   62
+  ],
+  "floor_carpet.grain": [
+   48,
+   58,
+   73
+  ],
+  "floor_tile.base": [
+   58,
+   64,
+   72
+  ],
+  "floor_tile.alt": [
+   56,
+   62,
+   70
+  ],
+  "floor_tile.seam": [
+   44,
+   49,
+   56
+  ],
+  "floor_tile.grain": [
+   63,
+   69,
+   78
+  ],
+  "floor_concrete.base": [
+   58,
+   60,
+   64
+  ],
+  "floor_concrete.alt": [
+   56,
+   58,
+   62
+  ],
+  "floor_concrete.seam": [
+   47,
+   49,
+   52
+  ],
+  "floor_concrete.grain": [
+   54,
+   56,
+   60
+  ]
+ },
+ "sprites": {
+  "cub_back": {
+   "x": 378,
+   "y": 245,
+   "w": 90,
+   "h": 48,
+   "anchor": [
+    45,
+    64
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     1.5,
+     0.06
+    ],
+    "px": [
+     84.0,
+     2.2
+    ]
+   },
+   "heightUnits": 0.95,
+   "layer": 0
+  },
+  "cub_side_l": {
+   "x": 252,
+   "y": 0,
+   "w": 8,
+   "h": 84,
+   "anchor": [
+    46,
+    63
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     0.06,
+     1.1
+    ],
+    "px": [
+     3.4,
+     39.6
+    ]
+   },
+   "heightUnits": 0.95,
+   "layer": 0
+  },
+  "cub_side_r": {
+   "x": 262,
+   "y": 0,
+   "w": 8,
+   "h": 84,
+   "anchor": [
+    -38,
+    63
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     0.06,
+     1.1
+    ],
+    "px": [
+     3.4,
+     39.6
+    ]
+   },
+   "heightUnits": 0.95,
+   "layer": 0
+  },
+  "cub_shell": {
+   "x": 158,
+   "y": 0,
+   "w": 92,
+   "h": 85,
+   "anchor": [
+    46,
+    64
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     1.5,
+     1.1
+    ],
+    "px": [
+     84.0,
+     39.6
+    ]
+   },
+   "heightUnits": 0.95,
+   "layer": 0
+  },
+  "pinboard": {
+   "x": 180,
+   "y": 344,
+   "w": 25,
+   "h": 14,
+   "anchor": [
+    -10,
+    55
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     0.36,
+     0.02
+    ],
+    "px": [
+     20.2,
+     0.7
+    ]
+   },
+   "heightUnits": 0.83,
+   "layer": 1
+  },
+  "desk_up": {
+   "x": 528,
+   "y": 172,
+   "w": 66,
+   "h": 59,
+   "anchor": [
+    33,
+    55
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     1.1,
+     0.56
+    ],
+    "px": [
+     61.6,
+     20.2
+    ]
+   },
+   "heightUnits": 0.94,
+   "layer": 2,
+   "points": {
+    "seat": [
+     0.0,
+     9.7
+    ],
+    "screenCenter": [
+     0.0,
+     -44.8
+    ],
+    "slotL": [
+     -22.4,
+     -20.9
+    ],
+    "slotR": [
+     22.4,
+     -20.9
+    ],
+    "slotBL": [
+     -23.0,
+     -30.3
+    ],
+    "slotBR": [
+     23.0,
+     -30.3
+    ]
+   },
+   "detected": {
+    "screen": {
+     "1x": [
+      -13,
+      -51,
+      26,
+      12
+     ],
+     "2x": [
+      -26,
+      -101,
+      52,
+      23
+     ]
+    }
+   }
+  },
+  "desk_down": {
+   "x": 310,
+   "y": 245,
+   "w": 66,
+   "h": 49,
+   "anchor": [
+    33,
+    30
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     1.1,
+     0.56
+    ],
+    "px": [
+     61.6,
+     20.2
+    ]
+   },
+   "heightUnits": 0.94,
+   "layer": 4,
+   "points": {
+    "seat": [
+     0.0,
+     -7.9
+    ],
+    "screenCenter": [
+     0.0,
+     -21.4
+    ],
+    "glow": [
+     0.0,
+     -30.0
+    ],
+    "slotL": [
+     -22.4,
+     -14.4
+    ],
+    "slotR": [
+     22.4,
+     -14.4
+    ],
+    "slotFL": [
+     -21.3,
+     -5.1
+    ],
+    "slotFR": [
+     21.3,
+     -5.1
+    ]
+   }
+  },
+  "chair_up_base": {
+   "x": 272,
+   "y": 305,
+   "w": 28,
+   "h": 29,
+   "anchor": [
+    14,
+    9
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     0.4,
+     0.4
+    ],
+    "px": [
+     22.4,
+     14.4
+    ]
+   },
+   "heightUnits": 0.3,
+   "layer": 3
+  },
+  "chair_up_back": {
+   "x": 207,
+   "y": 344,
+   "w": 24,
+   "h": 13,
+   "anchor": [
+    12,
+    4
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     0.4,
+     0.1
+    ],
+    "px": [
+     22.4,
+     3.6
+    ]
+   },
+   "heightUnits": 0.45,
+   "layer": 6
+  },
+  "chair_up": {
+   "x": 302,
+   "y": 305,
+   "w": 28,
+   "h": 29,
+   "anchor": [
+    14,
+    9
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     0.4,
+     0.4
+    ],
+    "px": [
+     22.4,
+     14.4
+    ]
+   },
+   "heightUnits": 0.45,
+   "layer": 3
+  },
+  "chair_down": {
+   "x": 108,
+   "y": 305,
+   "w": 28,
+   "h": 37,
+   "anchor": [
+    14,
+    37
+   ],
+   "group": "cubicle",
+   "footprint": {
+    "units": [
+     0.4,
+     0.4
+    ],
+    "px": [
+     22.4,
+     14.4
+    ]
+   },
+   "heightUnits": 0.45,
+   "layer": 3
+  },
+  "prop_books": {
+   "x": 22,
+   "y": 344,
+   "w": 18,
+   "h": 15,
+   "anchor": [
+    9,
+    10
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.22,
+     0.16
+    ],
+    "px": [
+     12.3,
+     5.8
+    ]
+   },
+   "heightUnits": 0.11
+  },
+  "prop_tablet": {
+   "x": 291,
+   "y": 344,
+   "w": 18,
+   "h": 12,
+   "anchor": [
+    9,
+    6
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.27,
+     0.2
+    ],
+    "px": [
+     15.1,
+     7.2
+    ]
+   },
+   "heightUnits": 0.02
+  },
+  "prop_monitor2_up": {
+   "x": 494,
+   "y": 305,
+   "w": 22,
+   "h": 23,
+   "anchor": [
+    11,
+    21
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.3,
+     0.12
+    ],
+    "px": [
+     16.8,
+     4.3
+    ]
+   },
+   "heightUnits": 0.41,
+   "detected": {
+    "screen": {
+     "1x": [
+      -7,
+      -17,
+      14,
+      8
+     ],
+     "2x": [
+      -15,
+      -34,
+      30,
+      16
+     ]
+    }
+   }
+  },
+  "prop_monitor2_down": {
+   "x": 362,
+   "y": 305,
+   "w": 22,
+   "h": 24,
+   "anchor": [
+    11,
+    19
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.3,
+     0.12
+    ],
+    "px": [
+     16.8,
+     4.3
+    ]
+   },
+   "heightUnits": 0.41,
+   "points": {
+    "glow": [
+     0.0,
+     -13.7
+    ]
+   }
+  },
+  "prop_chart": {
+   "x": 256,
+   "y": 344,
+   "w": 16,
+   "h": 13,
+   "anchor": [
+    8,
+    11
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.22,
+     0.1
+    ],
+    "px": [
+     12.3,
+     3.6
+    ]
+   },
+   "heightUnits": 0.19
+  },
+  "prop_clipboard": {
+   "x": 42,
+   "y": 344,
+   "w": 16,
+   "h": 15,
+   "anchor": [
+    8,
+    8
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.2,
+     0.25
+    ],
+    "px": [
+     11.2,
+     9.0
+    ]
+   },
+   "heightUnits": 0.03
+  },
+  "prop_padlock": {
+   "x": 311,
+   "y": 344,
+   "w": 12,
+   "h": 12,
+   "anchor": [
+    6,
+    9
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.1,
+     0.06
+    ],
+    "px": [
+     5.6,
+     2.2
+    ]
+   },
+   "heightUnits": 0.14
+  },
+  "prop_redpen": {
+   "x": 274,
+   "y": 344,
+   "w": 15,
+   "h": 13,
+   "anchor": [
+    7,
+    7
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.24,
+     0.24
+    ],
+    "px": [
+     13.4,
+     8.6
+    ]
+   },
+   "heightUnits": 0.03
+  },
+  "prop_notebook_tea": {
+   "x": 233,
+   "y": 344,
+   "w": 21,
+   "h": 13,
+   "anchor": [
+    10,
+    7
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.3,
+     0.22
+    ],
+    "px": [
+     16.8,
+     7.9
+    ]
+   },
+   "heightUnits": 0.07,
+   "points": {
+    "steam": [
+     5.6,
+     -2.3
+    ]
+   }
+  },
+  "prop_box_small": {
+   "x": 325,
+   "y": 344,
+   "w": 12,
+   "h": 12,
+   "anchor": [
+    6,
+    8
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.14,
+     0.12
+    ],
+    "px": [
+     7.8,
+     4.3
+    ]
+   },
+   "heightUnits": 0.1
+  },
+  "prop_mug": {
+   "x": 339,
+   "y": 344,
+   "w": 11,
+   "h": 12,
+   "anchor": [
+    5,
+    8
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.1,
+     0.08
+    ],
+    "px": [
+     5.6,
+     2.9
+    ]
+   },
+   "heightUnits": 0.09,
+   "points": {
+    "steam": [
+     0.0,
+     -4.5
+    ]
+   }
+  },
+  "prop_plant": {
+   "x": 60,
+   "y": 344,
+   "w": 14,
+   "h": 15,
+   "anchor": [
+    7,
+    11
+   ],
+   "group": "prop",
+   "footprint": {
+    "units": [
+     0.13,
+     0.13
+    ],
+    "px": [
+     7.3,
+     4.7
+    ]
+   },
+   "heightUnits": 0.2
+  },
+  "bookshelf": {
+   "x": 0,
+   "y": 97,
+   "w": 60,
+   "h": 73,
+   "anchor": [
+    30,
+    65
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     1.0,
+     0.34
+    ],
+    "px": [
+     56.0,
+     12.2
+    ]
+   },
+   "heightUnits": 1.32
+  },
+  "server_rack": {
+   "x": 116,
+   "y": 0,
+   "w": 40,
+   "h": 88,
+   "anchor": [
+    20,
+    75
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     0.62,
+     0.62
+    ],
+    "px": [
+     34.7,
+     22.3
+    ]
+   },
+   "heightUnits": 1.45,
+   "detected": {
+    "leds": {
+     "1x": [
+      [
+       -11.0,
+       -40.0,
+       2,
+       2,
+       "led_g"
+      ],
+      [
+       -8.0,
+       -40.0,
+       2,
+       2,
+       "led_a"
+      ],
+      [
+       -5.0,
+       -40.0,
+       2,
+       2,
+       "led_b"
+      ],
+      [
+       -11.0,
+       -33.0,
+       2,
+       2,
+       "led_g"
+      ],
+      [
+       -8.0,
+       -33.0,
+       2,
+       2,
+       "led_g"
+      ],
+      [
+       -11.0,
+       -25.0,
+       2,
+       2,
+       "led_g"
+      ],
+      [
+       -8.0,
+       -25.0,
+       2,
+       2,
+       "led_b"
+      ],
+      [
+       -11.0,
+       -18.0,
+       2,
+       2,
+       "led_g"
+      ],
+      [
+       -8.0,
+       -18.0,
+       2,
+       2,
+       "led_a"
+      ],
+      [
+       -5.0,
+       -18.0,
+       2,
+       2,
+       "led_b"
+      ],
+      [
+       -11.0,
+       -11.0,
+       2,
+       2,
+       "led_g"
+      ],
+      [
+       -8.0,
+       -11.0,
+       2,
+       2,
+       "led_g"
+      ],
+      [
+       -5.0,
+       -11.0,
+       2,
+       2,
+       "led_a"
+      ],
+      [
+       -11.0,
+       -3.0,
+       2,
+       2,
+       "led_g"
+      ],
+      [
+       -8.0,
+       -3.0,
+       2,
+       2,
+       "led_b"
+      ],
+      [
+       -11.0,
+       4.0,
+       2,
+       2,
+       "led_g"
+      ],
+      [
+       -8.0,
+       4.0,
+       2,
+       2,
+       "led_a"
+      ]
+     ],
+     "2x": [
+      [
+       -22.5,
+       -80.5,
+       5,
+       3,
+       "led_g"
+      ],
+      [
+       -16.0,
+       -80.5,
+       4,
+       3,
+       "led_a"
+      ],
+      [
+       -10.0,
+       -80.5,
+       4,
+       3,
+       "led_b"
+      ],
+      [
+       -22.5,
+       -65.5,
+       5,
+       3,
+       "led_g"
+      ],
+      [
+       -16.0,
+       -65.5,
+       4,
+       3,
+       "led_g"
+      ],
+      [
+       -22.5,
+       -51.0,
+       5,
+       4,
+       "led_g"
+      ],
+      [
+       -16.0,
+       -51.0,
+       4,
+       4,
+       "led_b"
+      ],
+      [
+       -22.5,
+       -36.0,
+       5,
+       4,
+       "led_g"
+      ],
+      [
+       -16.0,
+       -36.0,
+       4,
+       4,
+       "led_a"
+      ],
+      [
+       -10.0,
+       -36.0,
+       4,
+       4,
+       "led_b"
+      ],
+      [
+       -22.5,
+       -21.5,
+       5,
+       3,
+       "led_g"
+      ],
+      [
+       -16.0,
+       -21.5,
+       4,
+       3,
+       "led_g"
+      ],
+      [
+       -10.0,
+       -21.5,
+       4,
+       3,
+       "led_a"
+      ],
+      [
+       -22.5,
+       -6.5,
+       5,
+       3,
+       "led_g"
+      ],
+      [
+       -16.0,
+       -6.5,
+       4,
+       3,
+       "led_b"
+      ],
+      [
+       -22.5,
+       8.0,
+       5,
+       4,
+       "led_g"
+      ],
+      [
+       -16.0,
+       8.0,
+       4,
+       4,
+       "led_a"
+      ]
+     ]
+    }
+   }
+  },
+  "chartboard": {
+   "x": 174,
+   "y": 172,
+   "w": 46,
+   "h": 70,
+   "anchor": [
+    23,
+    63
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     0.8,
+     0.5
+    ],
+    "px": [
+     44.8,
+     18.0
+    ]
+   },
+   "heightUnits": 1.45
+  },
+  "locker": {
+   "x": 456,
+   "y": 0,
+   "w": 50,
+   "h": 78,
+   "anchor": [
+    25,
+    68
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     0.8,
+     0.42
+    ],
+    "px": [
+     44.8,
+     15.1
+    ]
+   },
+   "heightUnits": 1.36
+  },
+  "whiteboard": {
+   "x": 508,
+   "y": 0,
+   "w": 78,
+   "h": 75,
+   "anchor": [
+    39,
+    65
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     1.3,
+     0.45
+    ],
+    "px": [
+     72.8,
+     16.2
+    ]
+   },
+   "heightUnits": 1.5
+  },
+  "review_chairs_far": {
+   "x": 0,
+   "y": 305,
+   "w": 106,
+   "h": 37,
+   "anchor": [
+    53,
+    51
+   ],
+   "group": "review",
+   "footprint": {
+    "units": [
+     2.2,
+     0.5
+    ],
+    "px": [
+     123.2,
+     18.0
+    ]
+   },
+   "heightUnits": 0.6,
+   "layer": 0
+  },
+  "review_table": {
+   "x": 470,
+   "y": 245,
+   "w": 128,
+   "h": 47,
+   "anchor": [
+    64,
+    34
+   ],
+   "group": "review",
+   "footprint": {
+    "units": [
+     2.2,
+     0.8
+    ],
+    "px": [
+     123.2,
+     28.8
+    ]
+   },
+   "heightUnits": 0.45,
+   "layer": 2,
+   "points": {
+    "seatsFar": [
+     [
+      -39.2,
+      -22.3
+     ],
+     [
+      0.0,
+      -22.3
+     ],
+     [
+      39.2,
+      -22.3
+     ]
+    ],
+    "seatsNear": [
+     [
+      -39.2,
+      22.3
+     ],
+     [
+      0.0,
+      22.3
+     ],
+     [
+      39.2,
+      22.3
+     ]
+    ],
+    "tableTop": [
+     [
+      -39.2,
+      -23.4
+     ],
+     [
+      0.0,
+      -23.4
+     ],
+     [
+      39.2,
+      -23.4
+     ],
+     [
+      -39.2,
+      -12.6
+     ],
+     [
+      0.0,
+      -12.6
+     ],
+     [
+      39.2,
+      -12.6
+     ]
+    ]
+   }
+  },
+  "review_chairs_near_base": {
+   "x": 164,
+   "y": 305,
+   "w": 106,
+   "h": 29,
+   "anchor": [
+    53,
+    -4
+   ],
+   "group": "review",
+   "footprint": {
+    "units": [
+     2.2,
+     0.5
+    ],
+    "px": [
+     123.2,
+     18.0
+    ]
+   },
+   "heightUnits": 0.3,
+   "layer": 3
+  },
+  "review_chairs_near_back": {
+   "x": 76,
+   "y": 344,
+   "w": 102,
+   "h": 14,
+   "anchor": [
+    51,
+    -8
+   ],
+   "group": "review",
+   "footprint": {
+    "units": [
+     2.2,
+     0.1
+    ],
+    "px": [
+     123.2,
+     3.6
+    ]
+   },
+   "heightUnits": 0.45,
+   "layer": 5
+  },
+  "shelving_boxes": {
+   "x": 388,
+   "y": 0,
+   "w": 66,
+   "h": 79,
+   "anchor": [
+    33,
+    69
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     1.1,
+     0.45
+    ],
+    "px": [
+     61.6,
+     16.2
+    ]
+   },
+   "heightUnits": 1.36
+  },
+  "moodboard": {
+   "x": 62,
+   "y": 97,
+   "w": 58,
+   "h": 73,
+   "anchor": [
+    29,
+    65
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     1.0,
+     0.45
+    ],
+    "px": [
+     56.0,
+     16.2
+    ]
+   },
+   "heightUnits": 1.5
+  },
+  "plant_0": {
+   "x": 61,
+   "y": 245,
+   "w": 31,
+   "h": 56,
+   "anchor": [
+    14,
+    48
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     0.4,
+     0.4
+    ],
+    "px": [
+     22.4,
+     14.4
+    ]
+   },
+   "heightUnits": 1.1,
+   "anim": "plant"
+  },
+  "plant_1": {
+   "x": 94,
+   "y": 245,
+   "w": 30,
+   "h": 56,
+   "anchor": [
+    16,
+    48
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     0.4,
+     0.4
+    ],
+    "px": [
+     22.4,
+     14.4
+    ]
+   },
+   "heightUnits": 1.1,
+   "anim": "plant"
+  },
+  "water_cooler": {
+   "x": 498,
+   "y": 172,
+   "w": 28,
+   "h": 64,
+   "anchor": [
+    12,
+    56
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     0.36,
+     0.36
+    ],
+    "px": [
+     20.2,
+     13.0
+    ]
+   },
+   "heightUnits": 1.15
+  },
+  "printer": {
+   "x": 0,
+   "y": 245,
+   "w": 59,
+   "h": 58,
+   "anchor": [
+    22,
+    46
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     0.72,
+     0.56
+    ],
+    "px": [
+     40.3,
+     20.2
+    ]
+   },
+   "heightUnits": 0.88,
+   "points": {
+    "paperOut": [
+     26.9,
+     -26.7
+    ]
+   },
+   "detected": {
+    "leds": {
+     "1x": [
+      [
+       -6.5,
+       -18.0,
+       1,
+       2,
+       "led_g"
+      ]
+     ],
+     "2x": [
+      [
+       -13.5,
+       -36.0,
+       3,
+       2,
+       "led_g"
+      ]
+     ]
+    }
+   }
+  },
+  "sofa": {
+   "x": 126,
+   "y": 245,
+   "w": 92,
+   "h": 55,
+   "anchor": [
+    46,
+    43
+   ],
+   "group": "section",
+   "footprint": {
+    "units": [
+     1.5,
+     0.72
+    ],
+    "px": [
+     84.0,
+     25.9
+    ]
+   },
+   "heightUnits": 0.78,
+   "points": {
+    "seats": [
+     [
+      -17.4,
+      1.8
+     ],
+     [
+      17.4,
+      1.8
+     ]
+    ]
+   }
+  },
+  "lead_desk_up": {
+   "x": 348,
+   "y": 172,
+   "w": 88,
+   "h": 65,
+   "anchor": [
+    44,
+    51
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     1.5,
+     0.72
+    ],
+    "px": [
+     84.0,
+     25.9
+    ]
+   },
+   "heightUnits": 0.98,
+   "layer": 2,
+   "points": {
+    "seat": [
+     0.0,
+     18.0
+    ],
+    "lampGlow": [
+     -29.7,
+     -32.6
+    ],
+    "screenCenter": [
+     4.5,
+     -40.7
+    ],
+    "slotL": [
+     -16.8,
+     -14.1
+    ],
+    "slotR": [
+     31.4,
+     -16.6
+    ],
+    "slotBL": [
+     -15.7,
+     -24.9
+    ],
+    "slotBR": [
+     31.4,
+     -22.0
+    ]
+   },
+   "detected": {
+    "screen": {
+     "1x": [
+      -10,
+      -47,
+      29,
+      12
+     ],
+     "2x": [
+      -20,
+      -94,
+      58,
+      25
+     ]
+    }
+   }
+  },
+  "lead_desk_down": {
+   "x": 220,
+   "y": 245,
+   "w": 88,
+   "h": 51,
+   "anchor": [
+    44,
+    37
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     1.5,
+     0.72
+    ],
+    "px": [
+     84.0,
+     25.9
+    ]
+   },
+   "heightUnits": 0.98,
+   "layer": 4,
+   "points": {
+    "seat": [
+     0.0,
+     -18.0
+    ],
+    "lampGlow": [
+     -29.7,
+     -24.0
+    ],
+    "screenCenter": [
+     4.5,
+     -28.0
+    ],
+    "glow": [
+     4.5,
+     -36.6
+    ],
+    "slotL": [
+     -16.8,
+     -22.8
+    ],
+    "slotR": [
+     22.4,
+     -22.8
+    ],
+    "slotFL": [
+     -15.7,
+     -11.2
+    ],
+    "slotFR": [
+     22.4,
+     -16.6
+    ]
+   },
+   "detected": {
+    "nameplate": {
+     "1x": [
+      24,
+      -11,
+      11,
+      2
+     ],
+     "2x": [
+      47,
+      -22,
+      23,
+      3
+     ]
+    }
+   }
+  },
+  "lead_chair_up_base": {
+   "x": 332,
+   "y": 305,
+   "w": 28,
+   "h": 29,
+   "anchor": [
+    14,
+    1
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     0.4,
+     0.4
+    ],
+    "px": [
+     22.4,
+     14.4
+    ]
+   },
+   "heightUnits": 0.3,
+   "layer": 3
+  },
+  "lead_chair_up_back": {
+   "x": 542,
+   "y": 305,
+   "w": 28,
+   "h": 21,
+   "anchor": [
+    14,
+    3
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     0.44,
+     0.1
+    ],
+    "px": [
+     24.6,
+     3.6
+    ]
+   },
+   "heightUnits": 0.62,
+   "layer": 6
+  },
+  "lead_chair_down": {
+   "x": 600,
+   "y": 245,
+   "w": 28,
+   "h": 44,
+   "anchor": [
+    14,
+    54
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     0.44,
+     0.4
+    ],
+    "px": [
+     24.6,
+     14.4
+    ]
+   },
+   "heightUnits": 0.62,
+   "layer": 1
+  },
+  "glass_wall": {
+   "x": 232,
+   "y": 172,
+   "w": 56,
+   "h": 68,
+   "anchor": [
+    28,
+    64
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     1.0,
+     0.1
+    ],
+    "px": [
+     56.0,
+     3.6
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "x",
+   "translucent": true
+  },
+  "glass_wall_side": {
+   "x": 152,
+   "y": 305,
+   "w": 10,
+   "h": 36,
+   "anchor": [
+    5,
+    78
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     0.1,
+     1.0
+    ],
+    "px": [
+     5.6,
+     36.0
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "y"
+  },
+  "glass_post": {
+   "x": 222,
+   "y": 172,
+   "w": 8,
+   "h": 69,
+   "anchor": [
+    4,
+    65
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     0.1,
+     0.12
+    ],
+    "px": [
+     5.6,
+     4.3
+    ]
+   },
+   "heightUnits": 1.4
+  },
+  "lead_door_closed": {
+   "x": 290,
+   "y": 172,
+   "w": 56,
+   "h": 68,
+   "anchor": [
+    28,
+    64
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     1.0,
+     0.1
+    ],
+    "px": [
+     56.0,
+     3.6
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "x",
+   "translucent": true,
+   "points": {
+    "doorway": [
+     0.0,
+     -0.0
+    ]
+   },
+   "detected": {
+    "plate": {
+     "1x": [
+      -9,
+      -45,
+      18,
+      4
+     ],
+     "2x": [
+      -19,
+      -89,
+      38,
+      8
+     ]
+    }
+   }
+  },
+  "lead_door_ajar": {
+   "x": 330,
+   "y": 0,
+   "w": 56,
+   "h": 81,
+   "anchor": [
+    28,
+    64
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     1.0,
+     0.1
+    ],
+    "px": [
+     56.0,
+     3.6
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "x",
+   "translucent": true,
+   "points": {
+    "doorway": [
+     0.0,
+     -0.0
+    ]
+   }
+  },
+  "lead_door_open": {
+   "x": 58,
+   "y": 0,
+   "w": 56,
+   "h": 93,
+   "anchor": [
+    28,
+    64
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     1.0,
+     0.1
+    ],
+    "px": [
+     56.0,
+     3.6
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "x",
+   "translucent": true,
+   "points": {
+    "doorway": [
+     0.0,
+     -0.0
+    ]
+   }
+  },
+  "lead_plate": {
+   "x": 370,
+   "y": 344,
+   "w": 26,
+   "h": 9,
+   "anchor": [
+    13,
+    7
+   ],
+   "group": "lead",
+   "footprint": {
+    "units": [
+     0.38,
+     0.02
+    ],
+    "px": [
+     21.3,
+     0.7
+    ]
+   },
+   "heightUnits": 0.12,
+   "detected": {
+    "plate": {
+     "1x": [
+      -9,
+      -4,
+      18,
+      4
+     ],
+     "2x": [
+      -19,
+      -8,
+      38,
+      8
+     ]
+    }
+   }
+  },
+  "wall": {
+   "x": 58,
+   "y": 172,
+   "w": 56,
+   "h": 70,
+   "anchor": [
+    28,
+    66
+   ],
+   "group": "room",
+   "footprint": {
+    "units": [
+     1.0,
+     0.12
+    ],
+    "px": [
+     56.0,
+     4.3
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "x"
+  },
+  "wall_side": {
+   "x": 138,
+   "y": 305,
+   "w": 12,
+   "h": 36,
+   "anchor": [
+    6,
+    80
+   ],
+   "group": "room",
+   "footprint": {
+    "units": [
+     0.12,
+     1.0
+    ],
+    "px": [
+     6.7,
+     36.0
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "y"
+  },
+  "wall_post": {
+   "x": 578,
+   "y": 97,
+   "w": 14,
+   "h": 72,
+   "anchor": [
+    7,
+    67
+   ],
+   "group": "room",
+   "footprint": {
+    "units": [
+     0.16,
+     0.16
+    ],
+    "px": [
+     9.0,
+     5.8
+    ]
+   },
+   "heightUnits": 1.4
+  },
+  "wall_window": {
+   "x": 116,
+   "y": 172,
+   "w": 56,
+   "h": 70,
+   "anchor": [
+    28,
+    66
+   ],
+   "group": "room",
+   "footprint": {
+    "units": [
+     1.0,
+     0.12
+    ],
+    "px": [
+     56.0,
+     4.3
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "x",
+   "detected": {
+    "sky": {
+     "1x": [
+      -21,
+      -49,
+      42,
+      25
+     ],
+     "2x": [
+      -43,
+      -99,
+      85,
+      52
+     ]
+    }
+   }
+  },
+  "door_closed": {
+   "x": 0,
+   "y": 172,
+   "w": 56,
+   "h": 71,
+   "anchor": [
+    28,
+    66
+   ],
+   "group": "room",
+   "footprint": {
+    "units": [
+     1.0,
+     0.12
+    ],
+    "px": [
+     56.0,
+     4.3
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "x",
+   "points": {
+    "doorway": [
+     0.0,
+     3.6
+    ]
+   }
+  },
+  "door_ajar": {
+   "x": 272,
+   "y": 0,
+   "w": 56,
+   "h": 83,
+   "anchor": [
+    28,
+    66
+   ],
+   "group": "room",
+   "footprint": {
+    "units": [
+     1.0,
+     0.12
+    ],
+    "px": [
+     56.0,
+     4.3
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "x",
+   "points": {
+    "doorway": [
+     0.0,
+     3.6
+    ]
+   }
+  },
+  "door_open": {
+   "x": 0,
+   "y": 0,
+   "w": 56,
+   "h": 95,
+   "anchor": [
+    28,
+    66
+   ],
+   "group": "room",
+   "footprint": {
+    "units": [
+     1.0,
+     0.12
+    ],
+    "px": [
+     56.0,
+     4.3
+    ]
+   },
+   "heightUnits": 1.4,
+   "tile": "x",
+   "points": {
+    "doorway": [
+     0.0,
+     3.6
+    ]
+   }
+  },
+  "filing_closed": {
+   "x": 438,
+   "y": 172,
+   "w": 28,
+   "h": 65,
+   "anchor": [
+    14,
+    54
+   ],
+   "group": "room",
+   "footprint": {
+    "units": [
+     0.44,
+     0.52
+    ],
+    "px": [
+     24.6,
+     18.7
+    ]
+   },
+   "heightUnits": 1.0
+  },
+  "filing_open": {
+   "x": 468,
+   "y": 172,
+   "w": 28,
+   "h": 65,
+   "anchor": [
+    14,
+    54
+   ],
+   "group": "room",
+   "footprint": {
+    "units": [
+     0.44,
+     0.9
+    ],
+    "px": [
+     24.6,
+     32.4
+    ]
+   },
+   "heightUnits": 1.0
+  },
+  "fly_paper": {
+   "x": 572,
+   "y": 305,
+   "w": 16,
+   "h": 18,
+   "anchor": [
+    8,
+    11
+   ],
+   "group": "fx",
+   "footprint": {
+    "units": [
+     0.2,
+     0.2
+    ],
+    "px": [
+     11.2,
+     7.2
+    ]
+   },
+   "heightUnits": 0.1
+  },
+  "fly_folder": {
+   "x": 0,
+   "y": 344,
+   "w": 20,
+   "h": 16,
+   "anchor": [
+    10,
+    10
+   ],
+   "group": "fx",
+   "footprint": {
+    "units": [
+     0.24,
+     0.2
+    ],
+    "px": [
+     13.4,
+     7.2
+    ]
+   },
+   "heightUnits": 0.05
+  },
+  "fly_envelope": {
+   "x": 352,
+   "y": 344,
+   "w": 16,
+   "h": 11,
+   "anchor": [
+    8,
+    7
+   ],
+   "group": "fx",
+   "footprint": {
+    "units": [
+     0.22,
+     0.15
+    ],
+    "px": [
+     12.3,
+     5.4
+    ]
+   },
+   "heightUnits": 0.05
+  },
+  "fly_box": {
+   "x": 518,
+   "y": 305,
+   "w": 22,
+   "h": 22,
+   "anchor": [
+    11,
+    16
+   ],
+   "group": "fx",
+   "footprint": {
+    "units": [
+     0.3,
+     0.24
+    ],
+    "px": [
+     16.8,
+     8.6
+    ]
+   },
+   "heightUnits": 0.22,
+   "points": {
+    "hold": [
+     0.0,
+     0.0
+    ]
+   }
+  },
+  "ash_pile": {
+   "x": 611,
+   "y": 305,
+   "w": 26,
+   "h": 16,
+   "anchor": [
+    13,
+    9
+   ],
+   "group": "fx",
+   "footprint": {
+    "units": [
+     0.45,
+     0.35
+    ],
+    "px": [
+     25.2,
+     12.6
+    ]
+   },
+   "heightUnits": 0.1,
+   "detected": {
+    "embers": {
+     "1x": [
+      [
+       2.5,
+       -5.0,
+       1,
+       2,
+       "ember"
+      ],
+      [
+       -7.5,
+       -3.0,
+       1,
+       2,
+       "ember"
+      ],
+      [
+       0.0,
+       -3.0,
+       2,
+       2,
+       "ember"
+      ],
+      [
+       6.0,
+       -2.0,
+       2,
+       2,
+       "ember"
+      ],
+      [
+       -3.5,
+       -0.5,
+       1,
+       1,
+       "ember"
+      ]
+     ],
+     "2x": [
+      [
+       4.5,
+       -10.5,
+       3,
+       3,
+       "ember"
+      ],
+      [
+       -14.5,
+       -6.0,
+       3,
+       4,
+       "ember"
+      ],
+      [
+       0.0,
+       -6.5,
+       4,
+       3,
+       "ember"
+      ],
+      [
+       12.5,
+       -3.0,
+       3,
+       4,
+       "ember"
+      ],
+      [
+       -6.5,
+       -1.0,
+       3,
+       4,
+       "ember"
+      ]
+     ]
+    }
+   }
+  },
+  "smoke_0": {
+   "x": 590,
+   "y": 305,
+   "w": 19,
+   "h": 17,
+   "anchor": [
+    8,
+    13
+   ],
+   "group": "fx",
+   "footprint": {
+    "units": [
+     0.3,
+     0.3
+    ],
+    "px": [
+     16.8,
+     10.8
+    ]
+   },
+   "heightUnits": 0.4,
+   "anim": "smoke",
+   "translucent": true
+  },
+  "smoke_1": {
+   "x": 462,
+   "y": 305,
+   "w": 30,
+   "h": 23,
+   "anchor": [
+    15,
+    23
+   ],
+   "group": "fx",
+   "footprint": {
+    "units": [
+     0.3,
+     0.3
+    ],
+    "px": [
+     16.8,
+     10.8
+    ]
+   },
+   "heightUnits": 0.4,
+   "anim": "smoke",
+   "translucent": true
+  },
+  "smoke_2": {
+   "x": 426,
+   "y": 305,
+   "w": 34,
+   "h": 23,
+   "anchor": [
+    17,
+    30
+   ],
+   "group": "fx",
+   "footprint": {
+    "units": [
+     0.3,
+     0.3
+    ],
+    "px": [
+     16.8,
+     10.8
+    ]
+   },
+   "heightUnits": 0.4,
+   "anim": "smoke",
+   "translucent": true
+  },
+  "scorch": {
+   "x": 386,
+   "y": 305,
+   "w": 38,
+   "h": 23,
+   "anchor": [
+    19,
+    12
+   ],
+   "group": "fx",
+   "footprint": {
+    "units": [
+     0.8,
+     0.7
+    ],
+    "px": [
+     44.8,
+     25.2
+    ]
+   },
+   "heightUnits": 0.0,
+   "translucent": true
+  },
+  "floor_wood": {
+   "x": 122,
+   "y": 97,
+   "w": 112,
+   "h": 72,
+   "anchor": [
+    0,
+    0
+   ],
+   "group": "floor",
+   "tile": "xy"
+  },
+  "floor_carpet": {
+   "x": 236,
+   "y": 97,
+   "w": 112,
+   "h": 72,
+   "anchor": [
+    0,
+    0
+   ],
+   "group": "floor",
+   "tile": "xy"
+  },
+  "floor_tile": {
+   "x": 350,
+   "y": 97,
+   "w": 112,
+   "h": 72,
+   "anchor": [
+    0,
+    0
+   ],
+   "group": "floor",
+   "tile": "xy"
+  },
+  "floor_concrete": {
+   "x": 464,
+   "y": 97,
+   "w": 112,
+   "h": 72,
+   "anchor": [
+    0,
+    0
+   ],
+   "group": "floor",
+   "tile": "xy"
+  }
+ }
+}

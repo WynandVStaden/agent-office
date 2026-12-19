@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Office sounds</title>
+<style>
+  :root { --panel: #0c121a; --bg2: #172130; --ink: #eef2f6; --dim: #a3afbc; --line: #26313f; --focus: #ffd59a; }
+  * { box-sizing: border-box; }
+  td { padding: 2px 14px 2px 0; font-variant-numeric: tabular-nums; }
+  #soundBtn { margin: 0 0 16px 32px; }
+  body { font: 18px/1.5 system-ui, sans-serif; background: #111820; color: #e8eef5; margin: 0; padding: 32px; }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { font-size: 26px; margin: 0 0 16px; }
+  #buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+  button { font: inherit; font-weight: 700; color: inherit; background: #1d2834; border: 2px solid #4a5c70; border-radius: 6px; padding: 8px 16px; cursor: pointer; }
+  button:hover { border-color: #9fb3c8; }
+  button:focus-visible { outline: 3px solid #ffd35c; outline-offset: 2px; }
+  #note { min-height: 1.5em; color: #b8c6d4; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Agent Office sounds</h1>
+  <div id="buttons"></div>
+  <p id="note" role="status">Press a button to hear it.</p>
+  <button type="button" id="check">Check levels</button>
+  <table id="levels"></table>
+</main>
+<canvas id="c" hidden></canvas>
+<script type="module">
+import * as S from "./sound.js";
+import { initMixer } from "./mixer.js";
+const note = document.getElementById("note"), box = document.getElementById("buttons"), table = document.getElementById("levels");
+initMixer();                                                        // the real Sound menu, for music and office sounds
+const LIST = [["fire", "Fire set"], ["sting", "Ominous sting"], ["burn", "Burn"], ["scream", "Scream"], ["yelp", "Running yelp"], ["poof", "Poof"], ["hire", "Hire"], ["swish", "Paper swish"]];
+const ROOM = ["empty", "one", "busy", "lounge", "printer", "phone", "coffee", "arcade", "game", "nap", "paint", "cat"];
+for (const [key, label] of LIST) {
+  const b = document.createElement("button"); b.type = "button"; b.textContent = label;
+  b.addEventListener("click", async () => {
+    if (!S.isEnabled()) { note.textContent = "Effects are off. Turn them on in the Sound menu."; return; }
+    const A = S.unlock(); if (A) await A.resume();
+    note.textContent = S.play(key) ? "Playing: " + label : "This browser did not allow audio.";
+  });
+  box.append(b);
+}
+document.getElementById("check").addEventListener("click", async () => {
+  table.replaceChildren();
+  const jobs = [...LIST.map(([k, l]) => [k, l, 6]), ...ROOM.map((k) => ["office:" + k, "Office: " + k, 10]), ...Object.entries(S.STATIONS).map(([k, s]) => ["music:" + k, "Music: " + s.label, 60])];
+  for (const [key, label, sec] of jobs) {
+    const r = await S.renderOffline(key, sec), row = table.insertRow();
+    for (const v of [label, r.seconds + " s", "peak " + r.peak, "RMS " + (20 * Math.log10(r.rms)).toFixed(1) + " dB"]) row.insertCell().textContent = v;
+  }
+});
+</script>
+</body>
+</html>
