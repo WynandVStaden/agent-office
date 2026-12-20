@@ -79,6 +79,8 @@ function readBody(req, max = MAX_BODY) {
 
 // ---- hired runs ----
 const runs = new Map();   // id ("hired-<key>") -> run (child kept off the record)
+// a session id goes on claude's command line after --resume: one that starts with "-" would pass for an option
+const SESSION = /^\w[\w-]{0,127}$/;
 const children = new Map();   // id -> ChildProcess
 const encodeCwd = (cwd) => String(cwd || "").replace(/[^A-Za-z0-9]/g, "-");
 const transcriptOf = (r) => r.sessionId && r.cwd ? path.join(os.homedir(), ".claude", "projects", encodeCwd(r.cwd), r.sessionId + ".jsonl") : "";
@@ -100,7 +102,7 @@ function takeNewer(r, list) {
   const d = !r.launching && r.done && Array.isArray(list) && list.find((x) => x && x.id === r.id);
   if (!d || !(d.resumedAt > bornAt(r)) || !Number.isInteger(d.pid) || d.pid <= 0) return;
   Object.assign(r, { pid: d.pid, resumedAt: d.resumedAt, done: !!d.done, exitedAt: +d.exitedAt || 0, adopted: true });
-  if (/^[\w-]{1,128}$/.test(d.sessionId || "")) r.sessionId = d.sessionId;
+  if (SESSION.test(d.sessionId || "")) r.sessionId = d.sessionId;
 }
 // run logs nobody has written to for a week go; one of a run still going stays
 function sweepLogs(now = Date.now()) {
@@ -126,7 +128,7 @@ function loadHired() {
   if (Array.isArray(list)) for (const r of list) {
     if (!r || typeof r.id !== "string" || !/^hired-[\w-]{1,64}$/.test(r.id) || runs.has(r.id) || now - lastAt(r) > KEEP_MS) continue;
     // only the user writes ~/.agent-office, but a bad entry must not point the transcript reader anywhere
-    if (r.sessionId && !/^[\w-]{1,128}$/.test(String(r.sessionId))) r.sessionId = "";
+    if (r.sessionId && !SESSION.test(String(r.sessionId))) r.sessionId = "";
     if (typeof r.cwd !== "string" || !path.isAbsolute(r.cwd)) r.cwd = "";
     if (!(Number.isInteger(r.pid) && r.pid > 0)) r.pid = 0;
     if (typeof r.log !== "string" || (r.log && path.dirname(r.log) !== runsDir())) r.log = "";
@@ -289,7 +291,7 @@ function launch(r, prompt, more, ctx) {
 }
 
 // ---- resume ----
-const canResume = (r) => !!(r.done && !r.launching && r.sessionId && r.cwd && r.log && !firedInfo(r.id));
+const canResume = (r) => !!(r.done && !r.launching && SESSION.test(r.sessionId || "") && r.cwd && r.log && !firedInfo(r.id));
 // Go on with a finished run. { ok:false, busy:true } when it is (or just was) started again already.
 function resume(id, prompt, ctx = {}) {
   loadHired(); recheck();
@@ -325,7 +327,7 @@ function headOf(file, from = 0) {
 // the session id from the first stream-json lines since the run was last started; true when found
 function readSession(r) {
   if (r.seen || !r.log) return false;
-  const o = headOf(r.log, r.logFrom).find((x) => typeof x.session_id === "string" && /^[\w-]{1,128}$/.test(x.session_id));
+  const o = headOf(r.log, r.logFrom).find((x) => typeof x.session_id === "string" && SESSION.test(x.session_id));
   if (o) { r.seen = true; r.sessionId = o.session_id; }
   return !!o;
 }

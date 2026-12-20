@@ -141,7 +141,8 @@ const server = http.createServer((req, res) => {
     return res.end();
   }
   // decided from the file it ends up at: "/.//index.html" is the page too, and the page holds the key
-  const f = path.join(PUB, url === "/" ? "index.html" : path.normalize(url)), page = f === INDEX;
+  // (so is "/Index.html": the Mac's disk does not care about case)
+  const f = path.join(PUB, url === "/" ? "index.html" : path.normalize(url)), page = f.toLowerCase() === INDEX.toLowerCase();
   if ((page || url === "/events") && !keyed(req)) {
     res.writeHead(401, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
     return res.end(`<!doctype html><meta charset="utf-8"><title>Agent Office</title><body style="font:18px system-ui;background:#111;color:#ddd;padding:3em"><h1>Agent Office is locked</h1><p>Open the link <b>agent-office</b> printed when it started (it ends in <code>?key=…</code>).<br>You only need it once per browser.</p>`);
@@ -155,8 +156,8 @@ const server = http.createServer((req, res) => {
   if (!f.startsWith(PUB + path.sep) || !TYPES[path.extname(f)]) { res.writeHead(404); return res.end(); }
   fs.readFile(f, (e, d) => {
     if (e) { res.writeHead(404); return res.end(); }
-    if (f === INDEX) d = Buffer.from(withToken(String(d)));
-    res.writeHead(200, { "Content-Type": TYPES[path.extname(f)], "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", ...(f === INDEX && { "Content-Security-Policy": CSP }) }); res.end(d);
+    if (page) d = Buffer.from(withToken(String(d)));
+    res.writeHead(200, { "Content-Type": TYPES[path.extname(f)], "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin", ...(page && { "Content-Security-Policy": CSP }) }); res.end(d);
   });
 });
 // control.js learns the flags and how to push; it must not spawn or write anything from this alone
