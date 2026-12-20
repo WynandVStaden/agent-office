@@ -169,11 +169,14 @@ const hello = () => DEMO ? `http://localhost:${PORT} (demo)` : process.stdout.is
   : `http://127.0.0.1:${PORT}\n  (first visit in a browser: add /?key= and the text in ~/.agent-office/key)`;
 // an odd transcript must not take the server down; say each new problem once
 let lastErr = "";
-const safely = (f) => () => { try { f(); } catch (e) { const m = String((e && e.message) || e); if (m !== lastErr) console.error("agent-office:", (lastErr = m)); } };
+const safely = (f) => () => { try { return f(); } catch (e) { const m = String((e && e.message) || e); if (m !== lastErr) console.error("agent-office:", (lastErr = m)); return false; } };
+// each on its own: transcripts that keep failing must not stop messages, breaks or the staff
+const POLLS = [() => T.poll(), () => O.poll(), () => S.poll()].map(safely);
+function tick() { let any = false; for (const p of POLLS) if (p()) any = true; if (any) safely(push)(); return any; }
 function begin() {
   console.log(`agent-office on ${hello()}`);
   if (DEMO) return D.demo(push, { crowd: CROWD });
-  safely(T.poll)(); safely(O.poll)(); setInterval(safely(() => { const seen = T.poll(), done = O.poll(), staff = S.poll(); if (seen || done || staff) push(); }), 500); setInterval(safely(push), 15000);
+  POLLS[0](); POLLS[1](); setInterval(tick, 500); setInterval(safely(push), 15000);
 }
 // Nothing is read or started before the port is ours: a second start on a busy port must not wake a hired run and then quit
 if (require.main === module) {
@@ -181,4 +184,4 @@ if (require.main === module) {
   server.listen(PORT, "127.0.0.1", begin);
 }
 // the old single-file API, for anything that still requires server.js
-module.exports = { server, push, clients, TOKEN, allowed, officeView: view, activity: T.activity, titleOf: T.titleOf, feed: T.feed, blank: T.blank, readTail: T.readTail, settle: T.settle, view: T.view, pollLeads: T.pollLeads, agents: T.agents, leads: T.leads, links: Links.links, touches: Links.touches, LINK_MS: Links.LINK_MS, HANDOFF_MS: Links.HANDOFF_MS };
+module.exports = { server, push, tick, clients, TOKEN, allowed, officeView: view, activity: T.activity, titleOf: T.titleOf, feed: T.feed, blank: T.blank, readTail: T.readTail, settle: T.settle, view: T.view, pollLeads: T.pollLeads, agents: T.agents, leads: T.leads, links: Links.links, touches: Links.touches, LINK_MS: Links.LINK_MS, HANDOFF_MS: Links.HANDOFF_MS };
