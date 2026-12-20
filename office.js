@@ -154,10 +154,10 @@ async function message(body) {
     const free = there.filter((w) => waiting(w.id).length < MAX_WAITING); if (!free.length) return no(429, "they have enough unread messages");
     let group; return sent(free.map((w) => { const m = add(w, place, text, group); group = m.group; return m; }));
   }
-  const out = await C.hireRun({ project: to.project, dept: to.dept, task: text, name: to.name }, C.hireCtx({ maxTask: MAX_TEXT }));
-  if (!out.ok) return no(out.status || 400, out.error);
+  const r = await C.hire({ project: to.project, dept: to.dept, task: text, name: to.name }, { maxTask: MAX_TEXT }), out = r.body;
+  if (!out.ok) return no(r.status || 400, out.error);
   const m = add({ id: out.id, key: "", name: out.name }, place, text); settle(m, "delivered");   // the run was started with it
-  return sent([m]);
+  const done = sent([m]); if (out.fresh !== undefined) done.body.fresh = out.fresh; return done;
 }
 
 // A run ended: a restart that never said a word did not take its messages; what is still unread starts it again.
@@ -258,7 +258,10 @@ function changeSection(body) {
 
 // ---------- floors opened from the page ("New project") ----------
 // projects.json: [{ cwd, at }]. A new project is a folder: made here, or one that is already there. The floor
-// stays with nobody on it, and people can be hired there. Closing a floor never touches the folder.
+// stays with nobody on it, and people can be hired there. Deleting a floor never touches the folder.
+// closed.json: { project: when } for deleted floors. What happened there before that is no longer shown, so a floor that was
+// only there because agents worked in it goes too. It comes back when somebody works there again.
+const CLOSED_DAYS = 30, closed = () => read("closed.json", isMap, {});
 const MAX_FLOORS = 40, FOLDER = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,59}$/u;
 const userHome = () => attempt(() => fs.realpathSync.native(os.homedir()), os.homedir());
 const isDir = (d) => attempt(() => fs.statSync(d).isDirectory(), false);
@@ -281,9 +284,14 @@ const project = (body) => locked("projects.json", () => changeProject(body));
 function changeProject(body) {
   const all = floorList(), store = (next) => write("projects.json", next);
   if (body.op === "remove") {
-    const name = realProject(String(body.project || "")), keep = all.filter((x) => T().projectOf(x.cwd) !== name);
-    if (keep.length === all.length) return no(404, "no such floor");
-    try { store(keep); } catch (e) { return no(500, "could not save: " + (e.code || e.message)); }
+    const shown = String(body.project || ""), name = realProject(shown), keep = all.filter((x) => T().projectOf(x.cwd) !== name), now = Date.now();
+    const v = T().view(), there = v.agents.filter((a) => a.project === shown); if (!v.projects.some((p) => p.project === shown) && keep.length === all.length) return no(404, "no such floor");
+    const busy = there.find((a) => !a.fired && (a.state === "working" || a.hired && a.state !== "done")) || C.hiredRuns().find((r) => !r.done && r.project === name);   // also who is still on the way in
+    if (busy) return no(409, busy.name + " is still working there. Wait until they are done, or fire them first");
+    try {
+      if (keep.length !== all.length) store(keep);
+      locked("closed.json", () => write("closed.json", { ...Object.fromEntries(Object.entries(closed()).filter(([, t]) => now - t < CLOSED_DAYS * DAY)), [name]: now }));
+    } catch (e) { return no(500, "could not save: " + (e.code || e.message)); }
     return ok({ project: body.project });
   }
   if (body.op !== "add") return no(400, "unknown op");
@@ -343,6 +351,6 @@ function poll(now = Date.now()) {
   return a || b || c || d;
 }
 // Called once at start, after control.js has its transcripts. Reads and writes nothing by itself.
-function configure() { T().configure({ breakOf, office, floors }); }
+function configure() { T().configure({ breakOf, office, floors, closed }); }
 
 module.exports = { configure, poll, message, break: takeBreak, section, project, breakOf, office, hooked, MAX_TEXT };

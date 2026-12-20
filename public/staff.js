@@ -144,9 +144,9 @@ function listView() {
         return h(s.id, "button", { cls: "person", attrs: { type: "button" }, click: () => openProfile(s) },
           h("c", "canvas", { attrs: { "data-who": s.id, "aria-hidden": "true" } }),
           h("x", "span", {}, h("n", "b", { text: s.name }), h("d", "span", { text: deptLabel(s.dept) }),
-            h("w", "span", { cls: s.working ? "now" : "", text: s.working ? "Working" + (a && a.task ? ": " + a.task : "") : s.jobs ? `${count(s.jobs, "job")}, last ${s.lastJobAt ? ago(s.lastJobAt) : "some time ago"}` : "No jobs yet" }),
+            h("w", "span", { cls: s.working ? "now" : "", text: s.working ? "Working" + (a && a.task ? ": " + a.task : "") : s.jobs ? `Free, ${count(s.jobs, "job")}, last ${s.lastJobAt ? ago(s.lastJobAt) : "some time ago"}` : "Free, no jobs yet" }),
             n ? h("s", "span", { cls: "now", text: n === 1 ? "Suggests a note" : `Suggests ${n} notes` }) : null));
-      })) : h("none", "div", { cls: "none" }, h("a", "b", { text: "Nobody is on the staff yet" }), p("b", "Agents come for one task and leave. An employee keeps a name, a look and notes about how you like things done, and you can give them a new job at any time. Between jobs they use no tokens."))),
+      })) : h("none", "div", { cls: "none" }, h("a", "b", { text: "Nobody is on the staff yet" }), p("b", "Everybody you hire joins the staff by themselves. They keep their name, their look and notes about how you like things done. Between jobs they sit in the break room, use no tokens, and take the next task of any project."))),
     foot(btn("add", "Add employee", () => openProfile(null), { cls: "go", off: full, title: full ? `The list is full (${MAX.staff}). Remove someone first.` : null }), full ? p("full", `The list is full with ${MAX.staff}. Remove someone to add another.`) : null),
   ];
 }

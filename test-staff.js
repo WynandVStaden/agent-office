@@ -30,6 +30,7 @@ process.on("exit", () => { for (const r of C.hiredRuns()) if (!r.done && r.pid) 
 const wait = async (f, ms = 5000) => { const t0 = Date.now(); while (!f()) { if (Date.now() - t0 > ms) throw new Error("timed out: " + f); await new Promise((r) => setTimeout(r, 15)); } };
 const FILE = path.join(HOME, ".agent-office", "staff.json"), disk = () => JSON.parse(fs.readFileSync(FILE, "utf8"));
 const one = (id) => S.list().find((e) => e.id === id), run = (id) => C.hiredRuns().find((r) => r.id === id);
+const put0 = (f) => { const l = disk(); f(l); fs.writeFileSync(FILE, JSON.stringify(l)); };
 const good = (r, what) => { assert.strictEqual(r.status, 200, (what || "") + JSON.stringify(r)); assert.strictEqual(r.body.ok, true); return r.body; };
 const bad = (r, status, re) => { assert.strictEqual(r.status, status, JSON.stringify(r)); assert.strictEqual(r.body.ok, false); if (re) assert.match(r.body.error, re); };
 const ready = (id) => wait(() => run(id) && run(id).sessionId && fs.existsSync(path.join(CALLS, run(id).pid + ".json")));
@@ -87,7 +88,7 @@ const finish = async (id, say) => { await ready(id); fs.writeFileSync(SAY, say);
   const job = { project: "todo-app", task: "Fix the empty screen\nand the title" };
   bad(await S.hireFor("s-none", job), 404); bad(await S.hireFor(null, job), 404); bad(await S.hireFor("s-maya", {}), 400); bad(await S.hireFor("s-maya", { ...job, project: "nope" }), 400); bad(await S.hireFor("s-maya", { ...job, task: "" }), 400); bad(await S.hireFor("s-maya", { ...job, task: 7 }), 400);
   assert.strictEqual(disk()[0].claim, undefined, "a hire that failed gives the place back"); assert.strictEqual(one("s-maya").jobs, 0);
-  const pair = await Promise.all([S.hireFor("s-maya", { ...job, name: "Other", dept: "qa" }), S.hireFor("s-maya", job)]);
+  const pair = await Promise.all([S.hireFor("s-maya", { ...job, name: "Other" }), S.hireFor("s-maya", job)]);
   const j1 = good(pair[0]); bad(pair[1], 409, /^Maya is already working$/);
   assert.strictEqual(j1.name, "Maya"); assert.strictEqual(j1.staff, "s-maya"); assert.strictEqual(run(j1.id).dept, "frontend", "name and section come from the profile");
   m = one("s-maya"); assert.strictEqual(m.working, j1.id); assert.strictEqual(m.jobs, 1); assert.ok(m.lastJobAt >= m.createdAt); assert.deepStrictEqual(S.lookOf(j1.id), look); assert.strictEqual(S.staffOf(j1.id).id, "s-maya");
@@ -104,7 +105,8 @@ const finish = async (id, say) => { await ready(id); fs.writeFileSync(SAY, say);
     await ready(j1.id); const prompt = fs.readFileSync(path.join(CALLS, run(j1.id).pid + ".json"), "utf8");
     assert.ok(prompt.startsWith("Agent: Maya | Fix the empty screen\n\n<employee-profile name=\"Maya\">")); assert.ok(prompt.includes("Use short labels.") && prompt.includes("Task:\n" + job.task + "\n")); assert.strictEqual(run(j1.id).task, job.task);
     T.poll(); const v = T.view(), a = v.agents.find((x) => x.id === j1.id); assert.strictEqual(a.staff, "s-maya"); assert.deepStrictEqual(a.look, look); assert.strictEqual(v.staff.length, 2); assert.ok(!("staff" in v.agents.find((x) => x.id === "agent-abc")) && !("look" in v.agents.find((x) => x.id === "agent-abc")));
-    const plainHire = await C.hire({ ...job, dept: "qa", name: "Tim" }); await ready(plainHire.body.id); assert.strictEqual(fs.readFileSync(path.join(CALLS, run(plainHire.body.id).pid + ".json"), "utf8"), "Agent: Tim | Fix the empty screen\n\n" + job.task, "a temp's prompt is as before"); C.fire({ id: plainHire.body.id });
+    const plainHire = await C.hire({ ...job, dept: "qa", name: "Tim" }); await ready(plainHire.body.id); assert.strictEqual(fs.readFileSync(path.join(CALLS, run(plainHire.body.id).pid + ".json"), "utf8").startsWith("Agent: Tim | Fix the empty screen\n\n<employee-profile name=\"Tim\">"), true, "everybody who is hired is an employee"); assert.deepStrictEqual([plainHire.body.staff, plainHire.body.fresh, S.list().length], ["s-tim", true, 3]);
+    C.fire({ id: plainHire.body.id }); assert.strictEqual(one("s-tim"), undefined, "fired: off the staff"); assert.ok(S.lookOf(plainHire.body.id), "and still themselves on the way out");
     bad(await C.hire({ staff: "s-maya", ...job }), 409, /already working/); bad(await C.hire({ staff: "", ...job }), 404);
   }
 
@@ -119,7 +121,23 @@ const finish = async (id, say) => { await ready(id); fs.writeFileSync(SAY, say);
   good(note({ suggestion: s1.id, accept: true, text: "Ask\nfirst." })); good(note({ suggestion: s2.id, accept: false })); m = one("s-maya"); assert.strictEqual(m.notes, "Ask first."); assert.deepStrictEqual(m.suggestions, []);
   S.poll(); S.onExit(run(j1.id)); assert.deepStrictEqual(one("s-maya").suggestions, [], "an end is looked at once");
   // fired: nothing is suggested
-  fs.writeFileSync(SAY, "Note: from a fired run"); await ready(b1.id); C.fire({ id: b1.id }); await wait(() => run(b1.id).done); S.poll(); assert.deepStrictEqual(one(bo).suggestions, []); assert.strictEqual(one(bo).working, null);
+  fs.writeFileSync(SAY, "Note: from a fired run"); await ready(b1.id); C.fireAgent(b1.id); await wait(() => run(b1.id).done); S.poll(); assert.deepStrictEqual(one(bo).suggestions, []); assert.strictEqual(one(bo).working, null);
+
+  // ---- a job for nobody in particular: somebody who is free, else somebody new ----
+  {
+    const N = S.list().length, ask = (more) => C.hire({ ...job, dept: "qa", ...more }), over = async (id) => { await finish(id, "ok"); await wait(() => !S.list().some((e) => e.working === id)); };
+    const a = good(await ask()); assert.strictEqual(a.fresh, false, "nobody new while somebody is free"); assert.strictEqual(S.list().length, N); assert.strictEqual(run(a.id).dept, "qa", "in the section that was asked for");
+    const b = good(await ask()); assert.notStrictEqual(a.staff, b.staff); assert.strictEqual(b.fresh, false);
+    const many = await Promise.all([ask(), ask()]); for (const r of many) good(r); assert.deepStrictEqual(many.map((r) => r.body.fresh), [true, true], "all busy: hired"); assert.notStrictEqual(many[0].body.staff, many[1].body.staff); assert.strictEqual(S.list().length, N + 2);
+    bad(await ask({ name: "maya" }), 409, /already working/); bad(await ask({ name: "Maya", fresh: true }), 409, /already somebody/); bad(await ask({ name: "<b>" }), 400); bad(await ask({ name: 5 }), 400); bad(await ask({ dept: "kitchen" }), 400);
+    bad(await ask({ project: "nope" }), 400); bad(await ask({ task: "" }), 400); assert.strictEqual(S.list().length, N + 2, "a hire that failed leaves nobody behind");
+    for (const id of [a.id, b.id, ...many.map((r) => r.body.id)]) await over(id);
+    const newest = many[1].body.staff; const c = good(await ask()); assert.ok(many.some((r) => r.body.staff === c.staff), "their own section comes first"); await over(c.id);
+    const byName = good(await ask({ name: one(newest).name.toUpperCase() })); assert.strictEqual(byName.staff, newest); await over(byName.id);
+    const extra = good(await ask({ fresh: true, name: "Zed" })); assert.strictEqual(extra.staff, "s-zed"); assert.strictEqual(extra.fresh, true); await over(extra.id);
+    for (const e of S.list()) if (!["s-maya", bo].includes(e.id)) good(S.api({ op: "remove", id: e.id }));
+    put0((l) => { for (const e of l) if (e.id === "s-maya") e.jobs = 1; });
+  }
 
   // ---- an old run of hers is asked back: one job at a time, and only its new words count ----
   assert.strictEqual(S.busy(j1.id), ""); const j2 = good(await S.hireFor("s-maya", job)).id; assert.strictEqual(S.busy(j1.id), "Maya is already working"); assert.strictEqual(S.busy(j2), "");

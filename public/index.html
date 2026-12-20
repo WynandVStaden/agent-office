@@ -38,11 +38,33 @@
   .key i.sq { border-radius: 3px; }
   .key i.edge { background: var(--panel); border: 3px solid; border-radius: 3px; }
   .bar .tools { display: flex; gap: 8px; }
-  .bar:has(.pager:not([hidden])) { flex-wrap: wrap; }
-  .pager { flex: 1 1 100%; min-width: 0; display: flex; align-items: center; gap: 8px; }
-  .pager[hidden] { display: none; }
-  .pager .tabs { flex: 1 1 0; min-width: 0; position: relative; display: flex; gap: 8px; overflow-x: auto; scrollbar-width: none; padding: 5px; }
-  #pageNo { color: var(--dim); font-weight: 700; white-space: nowrap; }
+  /* which floor: a dropdown with a search field */
+  .bar #floorBtn { flex: 0 1 auto; min-width: 110px; max-width: 260px; display: flex; align-items: center; gap: 10px; }
+  #floorBtn span { overflow: hidden; text-overflow: ellipsis; }
+  #floorBtn::after { content: ""; flex: none; width: 8px; height: 8px; margin: -4px 2px 0 auto; border: solid currentColor; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
+  #floorBtn[aria-expanded="true"] { border-color: var(--focus); }
+  .floorBox { position: fixed; z-index: 15; width: min(400px, calc(100vw - 16px)); padding: 10px; background: var(--panel); border: 2px solid #3d4b5d; border-radius: 12px; box-shadow: 0 10px 40px rgba(0, 0, 0, 0.6); }
+  .floorBox[hidden] { display: none; }
+  .floorBox input { width: 100%; min-height: 46px; padding: 8px 12px; background: var(--bg); color: var(--ink); border: 2px solid #3d4b5d; border-radius: 10px; font: inherit; }
+  .floorBox button { min-height: 44px; padding: 6px 14px; background: var(--bg2); color: var(--ink); border: 1px solid #3d4b5d; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer; }
+  .floorBox button:hover { border-color: var(--dim); }
+  .floorBox button.danger { background: #4a1f24; border-color: #a34a4a; }
+  .floorBox .add { width: 100%; }
+  .floorBox :focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+  .floorList { margin: 8px 0; overflow-y: auto; scrollbar-width: thin; scrollbar-color: #3d4b5d transparent; }
+  .floorRow { display: flex; align-items: center; gap: 4px; }
+  .floorRow .go { flex: 1 1 0; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 46px; padding: 6px 10px; border-radius: 8px; cursor: pointer; }
+  .floorRow .go b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .floorRow .go span { flex: none; color: var(--dim); }
+  .floorRow .go:hover { background: #141d2a; }
+  .floorRow .go[aria-selected="true"] { background: #223045; }
+  .floorRow .go[aria-current] b { color: var(--focus); }
+  .floorBox .del { flex: none; width: 44px; padding: 0; display: grid; place-items: center; background: none; border-color: transparent; color: var(--dim); }
+  .floorBox .del:hover { color: #ffb3b3; border-color: #8d4a4a; }
+  .floorBox .ask { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px; margin: 4px 0; border: 2px solid #8d4a4a; border-radius: 10px; }
+  .floorBox .ask p { flex: 1 1 100%; margin: 0 0 2px; font-weight: 600; overflow-wrap: anywhere; }
+  .floorBox .none { margin: 12px 10px; color: var(--dim); }
+  body.big .floorBox { width: min(480px, calc(100vw - 16px)); }
   .bar button { background: var(--bg2); border: 2px solid var(--line); color: var(--ink); border-radius: 8px; min-height: 40px; padding: 3px 12px; font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; }
   .bar button:hover { border-color: var(--dim); }
   .bar button[aria-pressed="true"] { border-color: var(--focus); color: var(--focus); }
@@ -63,7 +85,7 @@
   .empty p { background: rgba(12, 18, 26, 0.9); border-radius: 10px; padding: 16px 22px; }
   .empty[hidden] { display: none; }
   .tank:has(#loungeBtn[aria-pressed="true"]) #empty { display: none; }
-  #hireForm.none label, #hireForm.none #hireGo { display: none; }        /* nowhere to hire into: only the note says so */
+  #hireForm.none label, #hireForm.none #hireGo, #hireForm label[hidden] { display: none !important; }        /* nowhere to hire into: only the note says so */
   body.offline canvas#c { opacity: 0.45; }
   @media (max-width: 760px) { .app { grid-template-columns: 1fr; grid-template-rows: 60% 40%; } .app > aside { border-left: 0; border-top: 2px solid var(--line); } }
   /* section signs say their name and are no longer coloured: no swatches for them */
@@ -124,9 +146,8 @@
 <div class="app">
   <div class="tank">
     <div class="plan" id="plan"><canvas id="c" role="img" aria-label="Office floor plan: one desk per agent, grouped into sections, one floor per project"></canvas></div>
-    <div class="bar" id="bar"><h1>Agent Office</h1><span id="stat">connecting</span>
-      <div class="tools"><button id="allFloors" type="button" aria-pressed="true">All floors</button><button id="loungeBtn" type="button" aria-pressed="false" title="Breaks and the playground (L)">Lounge</button><button id="addProject" type="button" title="A new floor: a new folder, or one you already have">New project</button><button id="addSection" type="button" title="A room of your own, on one floor or all of them">Add section</button><button id="staffBtn" type="button" title="People you keep: their look, their notes and their next job">Staff</button><button id="hireBtn" type="button" title="Start a new Claude Code agent on one of these floors (H)">Hire</button><button id="viewBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="ctxMenu">View</button></div>
-      <div class="pager" id="pager" role="group" aria-label="Projects" hidden><button id="pagePrev" type="button" title="Left arrow key">Previous</button><div class="tabs" id="pageTabs"></div><span id="pageNo" aria-live="polite"></span><button id="pageNext" type="button" title="Right arrow key">Next</button></div></div>
+    <div class="bar" id="bar"><h1>Agent Office</h1><button id="floorBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="floorBox"><span>Floors</span></button><span id="stat">connecting</span>
+      <div class="tools"><button id="loungeBtn" type="button" aria-pressed="false" title="Where free employees are, for every project (L)">Break room</button><button id="addSection" type="button" title="A room of your own, on one floor or all of them">Add section</button><button id="staffBtn" type="button" title="Everybody you hired: their look, their notes and their next job">Staff</button><button id="hireBtn" type="button" title="Somebody from the break room does it, or somebody new when nobody is free (H)">New task</button><button id="viewBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="ctxMenu">View</button></div></div>
     <div class="empty" id="empty" hidden><p>The office is empty.<br>Press New project to open a floor, or start some agents in Claude Code and they walk in here.</p></div>
     <div class="empty" id="offline" role="alert" hidden><p></p></div>
     <div class="key" id="key" aria-label="Legend"></div>
@@ -138,14 +159,15 @@
 </div>
   <dialog class="dlg" id="hireDlg" aria-labelledby="hireTitle">
     <form id="hireForm" novalidate>
-      <h2 id="hireTitle">Hire an agent</h2>
+      <h2 id="hireTitle">New task</h2>
       <p class="note" id="hireNote">Starts a real Claude Code run in that project's folder. It works on its own, in auto permission mode.</p>
       <label>Floor (project)<select id="hireProject" required></select></label>
       <label>Section<select id="hireDept" required></select></label>
-      <label>Task<textarea id="hireTask" maxlength="2000" required placeholder="What should the new agent do?"></textarea><span class="count" id="hireCount">0 / 2000</span></label>
-      <label>Name <small>(optional: letters, digits, spaces, dashes; up to 24)</small><input id="hireName" maxlength="24" autocomplete="off" spellcheck="false"></label>
+      <label>Task<textarea id="hireTask" maxlength="2000" required placeholder="What should be done?"></textarea><span class="count" id="hireCount">0 / 2000</span></label>
+      <label>Who<select id="hireWho"></select></label>
+      <label id="hireNameRow">Their name <small>(optional: letters, digits, spaces, dashes; up to 24)</small><input id="hireName" maxlength="24" autocomplete="off" spellcheck="false"></label>
       <p class="err" id="hireErr" role="alert"></p>
-      <div class="row"><button type="button" id="hireCancel">Cancel</button><button type="submit" class="go" id="hireGo">Hire</button></div>
+      <div class="row"><button type="button" id="hireCancel">Cancel</button><button type="submit" class="go" id="hireGo">Start</button></div>
     </form>
   </dialog>
   <div class="menu" id="ctxMenu" role="menu" aria-label="Menu" hidden></div>

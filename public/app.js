@@ -10,7 +10,7 @@ import * as A from "./art.js";
 import * as S from "./sprites.js";
 import * as LG from "./sprites/lounge.js";
 import { setSections, DEPTS } from "./kinds.js";
-import { st, $, cv, ctx, still, workers, routes, papers, linkLog, names, easeOutCubic, easeInOutSine, clamp01, clock, kind, color, doing, clip, isLead, leadIn, leadOf, projectName, resting, ownFloors } from "./state.js";
+import { st, $, cv, ctx, still, workers, routes, papers, linkLog, names, easeOutCubic, easeInOutSine, clamp01, clock, kind, color, doing, clip, isLead, leadIn, leadOf, projectName, resting, castStaff, isIdle, ownFloors } from "./state.js";
 import { FLY, MIX, spot, fxFor, doorOpen, drawerOpen, mixK, flashOf, step, syncWorkers, calmDown } from "./motion.js";
 import * as LFX from "./linkfx.js";
 import * as FX from "./fx.js";
@@ -168,7 +168,8 @@ function leadAgent(lead) {
 export function sync() {
   const now = clock(), calm = still.matches;
   setSections(st.data.sections);
-  st.byId = {}; for (const a of st.data.agents) { st.byId[a.id] = a; names.set(a.id, a.name); }
+  castStaff(); if (isIdle(st.picked) && !st.idle.some((a) => a.id === st.picked)) st.picked = st.figures.get(st.picked.slice(6)) || null;      // they got a job: stay with them
+  st.byId = {}; for (const a of [...st.data.agents, ...st.idle]) { st.byId[a.id] = a; names.set(a.id, a.name); }
   st.leads = Array.isArray(st.data.leads) ? st.data.leads : []; st.leadById = {}; for (const l of st.leads) if (l && l.id) st.leadById[l.id] = l;
   stats();                                     // the stat line can change the bar height: update it before measuring
   if (st.focus && st.focus !== LOUNGE && !projects().includes(st.focus)) setFocus(null);   // its floor emptied
@@ -184,7 +185,7 @@ export function sync() {
 
 // ---------- drawing ----------
 let drawNow = 0, artWait = true;            // artWait: an empty floor, not the old pixel art, until the Blender sheets are in
-const busyWith = (a) => (a.break?.state === "on" ? pastime(a.id) || "on a break" : resting(a) && pastime(a.id) ? "finished, " + pastime(a.id) : doing(a));
+const busyWith = (a) => (a.break?.state === "on" ? pastime(a.id) || "on a break" : resting(a) && pastime(a.id) ? (a.staff ? "free, " : "finished, ") + pastime(a.id) : doing(a));
 function glowFor(id) {
   const a = st.byId[id]; if (!a || a.state === "done") return null;
   const w = workers.get(id);

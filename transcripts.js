@@ -330,6 +330,7 @@ function noteFired(a, lookup) {
   Object.assign(a, { fired: true, firedAt: at, kind: "fired", text: "was fired" });
   a.log.push({ t: at, kind: "fired", text: "was fired" }); if (a.log.length > 40) a.log.shift();
 }
+const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const privNames = new Map();   // real project name -> "Project N", in order of first appearance
 const HIDE = { read: "reading", edit: "editing", run: "running a command", test: "testing", git: "saving work", web: "looking something up", think: "thinking", report: "handing in its report", fired: "was fired" };
 const shownName = (p) => { if (!privNames.has(p)) privNames.set(p, "Project " + (privNames.size + 1)); return privNames.get(p); };
@@ -338,14 +339,15 @@ function breakOf(id, x) { const b = call(config.breakOf, id, x); return b && /^(
 // The view sends everybody at once, so an office left open for days forgets: whoever wrote nothing for half a day
 // (they are back at their next line), and the oldest finished ones when there are many. Finished hires stay: they can be asked back.
 const FORGET_MS = 12 * 3600e3, MAX_DONE = 250;
-function shown(now) {
-  if (config.demo) return [...agents.values()];
-  const all = [...agents.values()].filter((a) => !a.last || now - a.last < Math.max(FORGET_MS, config.since) || a.hired && (!a.done || a.canResume));
+function shown(now, closed) {
+  const open = (a) => !has(closed, a.project || "project") || (a.last || a.born || 0) > closed[a.project || "project"];      // what happened before the floor was deleted is gone from view
+  if (config.demo) return [...agents.values()].filter(open);
+  const all = [...agents.values()].filter((a) => open(a) && (!a.last || now - a.last < Math.max(FORGET_MS, config.since) || a.hired && (!a.done || a.canResume)));
   const done = all.filter((a) => a.done && !a.hired); if (done.length <= MAX_DONE) return all;
   const old = new Set(done.sort((a, b) => b.last - a.last).slice(MAX_DONE)); return all.filter((a) => !old.has(a));
 }
 function view(priv = config.private) {
-  const now = Date.now(), here = shown(now), steps = here.length > 60 ? 12 : 40;   // a crowd gets a shorter history each, to keep a push small
+  const now = Date.now(), closed = call(config.closed) || {}, here = shown(now, closed), steps = here.length > 60 ? 12 : 40;   // a crowd gets a shorter history each, to keep a push small
   // who was fired from the page: control.js's map, read once per view (firedInfo per agent as a fallback)
   let lookup = null;
   if (!config.demo) {
@@ -363,7 +365,7 @@ function view(priv = config.private) {
     if (priv) o.project = shownName(o.project);
     if (priv) { if (/\s/.test(o.name)) o.name = "Agent " + (i + 1); o.text = HIDE[a.kind]; o.task = ""; o.said = ""; o.file = ""; o.files = {}; o.log = log.map((l) => ({ t: l.t, kind: l.kind, text: HIDE[l.kind], ok: l.ok })); }
     o.fired = !!a.fired; o.firedAt = a.fired ? +a.firedAt || 0 : 0; o.hired = !!a.hired;
-    const emp = call(config.staffOf, a.id); if (emp) { o.staff = emp.id; o.look = emp.look; }
+    const emp = call(config.staffOf, a.id); if (emp) { o.staff = emp.id; o.look = emp.look; } else { const look = call(config.lookOf, a.id); if (look) o.look = look; }
     o.break = rest;
     if (rest && rest.state === "on") { o.kind = "think"; o.text = "on a break"; }
     o.canMessage = !a.fired && (state === "working" || !!(a.done && a.hired && a.canResume));
@@ -385,7 +387,7 @@ function view(priv = config.private) {
   for (const p of own) seen.set(p, true);
   const projects = [...seen].map(([project, hasCwd]) => ({ project, hasCwd, ...(own.has(project) && { own: true }) }));
   // only sections of this floor plan; under --private a section of a project nobody works in has no name to show
-  const sections = getSections().filter((s) => !priv || !s.project || privNames.has(s.project)).map((s) => (priv && s.project ? { ...s, project: shownName(s.project) } : s));
+  const sections = getSections().filter((s) => !s.project || !has(closed, s.project) || seen.has(priv ? shownName(s.project) : s.project)).filter((s) => !priv || !s.project || privNames.has(s.project)).map((s) => (priv && s.project ? { ...s, project: shownName(s.project) } : s));
   return { now, private: priv, demo: config.demo, agents: list, leads: out, links: linksView(now, priv, agents, leads), projects, sections, staff: call(config.staff, priv) || [], ...officeView(priv, list) };
 }
 // messages and hooks in their fixed shape; --private shows no message text
@@ -396,4 +398,4 @@ function officeView(priv, list) {
   return { messages, hooks: { messages: !!(o.hooks && o.hooks.messages) }, projectHome: String(o.projectHome || "") };
 }
 
-module.exports = { configure, config, activity, titleOf, feed, blank, readTail, settle, poll, pollLeads, pollHired, view, agents, leads, tails, IDLE_MS, LEAD_MS, cwdOf, realProject, projectCwds, projectOf, projectShown, encodeCwd, FILE_TOOLS };
+module.exports = { nameFor, configure, config, activity, titleOf, feed, blank, readTail, settle, poll, pollLeads, pollHired, view, agents, leads, tails, IDLE_MS, LEAD_MS, cwdOf, realProject, projectCwds, projectOf, projectShown, encodeCwd, FILE_TOOLS };

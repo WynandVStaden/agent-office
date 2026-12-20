@@ -2,7 +2,7 @@
 // decides), or one person after "Message" was pressed on them, what to say (typed or spoken), and one line above it
 // that says what will happen or what happened. Short orders ("give Pixel a break") are read by intent.js,
 // speech by voice.js. The bar never claims more than the server does: "delivered" only when it was.
-import { st, $, el, names, store, clip, isLead, leadOf, projectName } from "./state.js";
+import { st, $, el, names, store, clip, isLead, leadOf, projectName, isIdle, freeStaff } from "./state.js";
 import { DEPTS, DEPT_ORDER, isCustom } from "./kinds.js";
 import { patch, h } from "./panel-dom.js";
 import { post } from "./api.js";
@@ -37,7 +37,7 @@ const here = () => floor() || chosen() || (floors().length === 1 ? floors()[0] :
 let project = store.get("agentOffice.project") || null;
 const chosen = () => (floors().includes(project) ? project : null);
 function setProject(p) { if (p && p !== project) { project = p; store.set("agentOffice.project", p); } }
-// Who takes a message for a project: its lead when one is at work, else a new agent (the same rule as in office.js)
+// Who takes a message for a project: its lead when one is at work, else somebody free, else somebody new (the same rule as in office.js)
 const leadAt = (p) => !(st.data.hooks && st.data.hooks.messages === false) && st.leads.some((l) => l.project === p && l.state === "working" && l.canMessage && !l.break);
 const context = () => ({
   people: people().filter((a) => !a.fired && (a.state !== "done" || a.canMessage)).map((a) => ({ id: a.id, name: a.name || "Lead", project: projectName(a), dept: a.dept, lead: isLead(a.id) })),
@@ -49,11 +49,12 @@ function target() {
   if (st.target) return st.target;
   const p = chosen() || here(); return p ? { kind: "project", project: p } : null;
 }
+const somebody = () => (freeStaff().length ? "Somebody free" : "Somebody new");      // whoever sits in the break room goes first
 const known = new Map();          // id -> name, for somebody who has left since
 function describe(t) {            // -> { name, place }
   if (!t) return { name: "Choose a project", place: "" };
-  if (t.kind === "project") return { name: t.project, place: leadAt(t.project) ? "The lead takes it" : "A new agent takes it" };
-  if (t.kind === "new") return { name: "New agent", place: `${label(t.dept)}, ${t.project}` };
+  if (t.kind === "project") return { name: t.project, place: leadAt(t.project) ? "The lead takes it" : somebody() + " takes it" };
+  if (t.kind === "new") return { name: t.name || somebody(), place: `${label(t.dept)}, ${t.project}` };
   if (t.kind === "everyone") return { name: "Everyone", place: t.project || "all floors" };
   if (t.kind === "section") { const n = team(t.project, t.dept).length; return { name: label(t.dept), place: `${t.project}, ${n ? n + (n === 1 ? " person" : " people") : "nobody there"}` }; }
   const a = someone(t.id); if (!a) return { name: known.get(t.id) || "Someone", place: "has left" };
@@ -69,7 +70,7 @@ function newFrom(t) {
 // Why this cannot be sent, with a way out; null when it can
 function obstacle(t) {
   if (!t || t.kind === "new" || t.kind === "project") return null;
-  const a = t.id && someone(t.id), d = describe(t), instead = newFrom(t) && ["Start a new agent instead", () => deliver(newFrom(t), textFor())];
+  const a = t.id && someone(t.id), d = describe(t), instead = newFrom(t) && ["Give it to somebody else", () => deliver(newFrom(t), textFor())];
   if (t.id && (!a || a.fired || a.canMessage === false)) return { text: lost(a, d.name), acts: [instead] };
   if (t.kind === "section" && !team(t.project, t.dept).length) return { text: `Nobody is working in ${d.name} right now.`, acts: [instead] };
   return a && a.hired && a.state === "done" ? null : hookMissing([instead]);      // a finished hired run is restarted, without the hook
@@ -108,9 +109,9 @@ async function deliver(to, text) {
   const no = obstacle(to); if (no) return say(no.text, true, no.acts);
   const name = nameOfTarget(to), was = box.value, R = await working(() => Promise.all(receivers(to).map((r) => post("message", { to: r, text }))));
   const good = R.filter((r) => r.ok), bad = R.find((r) => !r.ok);
-  if (!good.length) return say(bad ? bad.error || "That did not work." : "Nobody is working there right now.", true, (!bad || bad.canHire) && newFrom(to) ? [["Start a new agent instead", () => deliver(newFrom(to), text)]] : []);
+  if (!good.length) return say(bad ? bad.error || "That did not work." : "Nobody is working there right now.", true, (!bad || bad.canHire) && newFrom(to) ? [["Give it to somebody else", () => deliver(newFrom(to), text)]] : []);
   const left = to.kind === "new" && text === last?.text && (st.data.messages || []).some((m) => last.ids.includes(m.id) && m.state === "waiting") ? last.name : "";
-  last = { ids: good.flatMap((r) => r.ids || []), text, to, name, state: good[0].state, left, missed: R.length - good.length, hired: good[0].state === "delivered" ? (good[0].agentIds || [])[0] : null };
+  last = { ids: good.flatMap((r) => r.ids || []), text, to, name, state: good[0].state, left, missed: R.length - good.length, fresh: good[0].fresh, hired: good[0].state === "delivered" ? (good[0].agentIds || [])[0] : null };
   if (st.target && to.id === st.target.id) st.target = null;           // said it: the bar is for the project again
   if (box.value === was) clear(); render();
 }
@@ -144,8 +145,8 @@ function status() {
   const list = (st.data.messages || []).filter((m) => last.ids.includes(m.id)), states = list.length ? list.map((m) => m.state) : last.ids.map(() => last.state);
   const n = (s) => states.filter((x) => x === s).length, all = states.length, got = n("delivered") + n("resumed"), t = last.to, name = (list.length === 1 && list[0].toName || last.name).replace(/^Lead$/, "The lead");
   if (got === all) { last.doneAt ||= Date.now(); if (Date.now() - last.doneAt > KEEP_MS) return last = null; }
-  const again = newFrom(t) ? [["Start a new agent instead", () => deliver(newFrom(t), last.text)]] : [];
-  if (t.kind === "new" || t.kind === "project" && last.state === "delivered") return { text: `${name} was hired and has started on it.${last.left ? ` Your first message still waits for ${last.left}.` : ""}`, acts: last.hired && st.byId[last.hired] ? [[`Message ${name}`, () => writeTo(last.hired)]] : [] };
+  const again = newFrom(t) ? [["Give it to somebody else", () => deliver(newFrom(t), last.text)]] : [];
+  if (t.kind === "new" || t.kind === "project" && last.state === "delivered") return { text: `${last.fresh === false ? `${name} left the break room and has started on it.` : last.fresh ? `Nobody was free, so ${name} was hired and has started on it.` : `${name} was hired and has started on it.`}${last.left ? ` Your first message still waits for ${last.left}.` : ""}`, acts: last.hired && st.byId[last.hired] ? [[`Message ${name}`, () => writeTo(last.hired)]] : [] };
   if (all > 1) {
     const left = last.missed ? " Some people could not be asked." : "";
     return { text: (got === all ? `Delivered to all ${all} people.` : got ? `Delivered to ${got} of ${all}. The others get it at their next step.` : n("failed") === all ? "It could not be delivered." : `Waiting for the next step of ${all} people.`) + left, acts: n("failed") === all ? again : [] };
@@ -208,10 +209,10 @@ function line() {
   if (note) return { k: "note", ...note };
   const text = box.value.trim(), t = target(), o = order();
   if (text && orders.length > 1) return { k: "which", text: "Which one?", acts: orders.map((x) => [x.label, () => act(x)]) };
-  if (text && gone) return { k: "gone", bad: true, text: lost(someone(gone.id), gone.name), acts: t && !obstacle(t) ? [[t.kind === "new" ? "Give this text to a new agent" : `Send as typed to ${describe(t).name}`, () => deliver(t, text)]] : [] };
+  if (text && gone) return { k: "gone", bad: true, text: lost(someone(gone.id), gone.name), acts: t && !obstacle(t) ? [[t.kind === "new" ? "Give this text to somebody" : `Send as typed to ${describe(t).name}`, () => deliver(t, text)]] : [] };
   if (text && o) {
     const stop = o.do === "message" ? obstacle(o.to) : o.do === "break" && o.on ? hookMissing() : null; if (stop) return { k: "stop", ...stop };
-    const plain = t && !obstacle(t) ? [[t.kind === "new" ? "Give this text to a new agent" : `Send as typed to ${describe(t).name}`, () => deliver(t, text)]] : [];
+    const plain = t && !obstacle(t) ? [[t.kind === "new" ? "Give this text to somebody" : `Send as typed to ${describe(t).name}`, () => deliver(t, text)]] : [];
     return { k: "order", text: o.do === "message" ? `${o.label}: “${clip(o.text, 90)}”` : o.do === "hire" ? o.label + (o.text ? `: “${clip(o.text, 90)}”` : ". Next, say what they should do.") : o.label + (o.do === "fire" ? "? You are asked to confirm." : "?"), acts: plain };
   }
   if (text) { const stop = obstacle(t); if (stop) return { k: "stop", ...stop }; }
@@ -231,10 +232,10 @@ function render() {
   if (toBtn.dataset.key !== undefined && toBtn.dataset.key !== key && text) { toBtn.classList.remove("moved"); void toBtn.offsetWidth; toBtn.classList.add("moved"); }      // it changed under a half-written text
   toBtn.dataset.key = key; toBtn.title = `${d.name}${d.place ? ", " + d.place : ""}. Click to choose a project`;
   const wide = box.clientWidth > (document.body.classList.contains("big") ? 460 : 380);
-  box.placeholder = !t ? "Pick a project first" : t.kind === "new" ? (wide ? "What should the new agent do?" : "Their task") : t.kind === "project" ? (wide ? `What should be done in ${d.name}?` : "What should be done?") : `Message ${d.name}`;
+  box.placeholder = !t ? "Pick a project first" : t.kind === "new" ? (wide ? "What should they do?" : "Their task") : t.kind === "project" ? (wide ? `What should be done in ${d.name}?` : "What should be done?") : `Message ${d.name}`;
   box.classList.toggle("live", !!voice);
   micBtn.setAttribute("aria-pressed", String(!!voice)); micBtn.lastChild.textContent = voice ? "Stop" : "Speak";
-  sendBtn.textContent = o ? VERB[o.do] : t && t.kind === "new" ? "Hire" : "Send";
+  sendBtn.textContent = o ? VERB[o.do] : "Send";
   sendBtn.setAttribute("aria-disabled", String(busy || !text));
 }
 function read() { understand(); grow(); render(); }
@@ -307,7 +308,7 @@ export function initCommand() {
   });
   addEventListener("office:floor", (e) => { if (!drafting()) { setProject(e.detail); read0(); } });
   addEventListener("office:pick", () => {
-    const a = st.picked && someone(st.picked); if (!drafting()) setProject(a ? projectName(a) : st.section ? st.section.project : floor());     // the place clicked last, but never under a half-written text
+    const a = st.picked && someone(st.picked); if (!drafting() && !isIdle(st.picked)) setProject(a ? projectName(a) : st.section ? st.section.project : floor());     // the place clicked last, but never under a half-written text
     read0();
   });
   // the office keeps clear of the bar at its one-line height; a longer text grows over the floor

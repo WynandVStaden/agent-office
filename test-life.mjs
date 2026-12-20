@@ -11,15 +11,15 @@ const g2 = new Proxy({}, { get: (t, k) => k in t ? t[k] : k === "measureText" ? 
 const cvs = { width: 1440, height: 900, style: {}, getContext: () => g2, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1440, height: 900, bottom: 900 }) };
 globalThis.document = { getElementById: () => cvs, createElement: () => cvs, querySelector: () => null, addEventListener() {}, dispatchEvent() {}, body: { classList: { contains: () => false } } };
 globalThis.window = globalThis; globalThis.devicePixelRatio = 1; globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
-const { st, workers, routes } = await import(ROOT + "state.js");
+const { st, workers, routes, castStaff } = await import(ROOT + "state.js");
 const M = await import(ROOT + "motion.js"), LIFE = await import(ROOT + "life.js"), C = await import(ROOT + "cat.js"), LY = await import(ROOT + "layout.js"), FX = await import(ROOT + "fx.js");
 const art = LY.artFromFurniture(JSON.parse(fs.readFileSync(new URL("art/furniture.json", ROOT))));
 let W = 1400; const depts = ["research", "frontend", "frontend", "frontend", "frontend", "frontend", "frontend", "backend", "qa", "docs"];
 let agents = []; const mk = (i, o) => ({ id: "a" + i, name: "A" + i, project: i % 2 ? "one" : "two", dept: depts[i % 10], state: "working", kind: "edit", edits: 0, born: i, lead: "lead:" + (i % 2), ...o });
 const lay = () => { st.office = LY.layoutOffice(st.data.agents, { x: 12, y: 60, w: W, h: 820 }, { prev: st.office, art, lounge: true }); st.sc = Math.max(1, st.office.zoom); routes.clear(); };
 let key = "";
-const sync = () => { st.data = { agents, messages: msgs, links: [] }; st.byId = Object.fromEntries(agents.map((a) => [a.id, a])); const k = agents.map((a) => a.id).join() + W; if (k !== key) { key = k; lay(); } M.syncWorkers(T, mm.matches); LIFE.syncLife(T); st.first = false; };
-let msgs = [], errs = 0, seen = {}; const last = new Map(), maxStep = {};
+const sync = () => { st.data = { agents, messages: msgs, links: [], staff }; castStaff(); st.byId = Object.fromEntries([...agents, ...st.idle].map((a) => [a.id, a])); const k = agents.map((a) => a.id).join() + W; if (k !== key) { key = k; lay(); } M.syncWorkers(T, mm.matches); LIFE.syncLife(T); st.first = false; };
+var staff = []; let msgs = [], errs = 0, seen = {}; const last = new Map(), maxStep = {};
 const fail = (m) => { if (errs++ < 25) console.log("FAIL", T.toFixed(2), m); };
 function frame(dt = 1 / 30) {
   T += dt; M.step(T); LIFE.stepLife(T);
@@ -54,6 +54,19 @@ set("a0", { break: null }); run(30); log("back:", ph("a0")); if (ph("a0") !== "s
 let n = 3; for (let q = 0.1; q < 22; q += 0.9) { const id = "a" + (3 + (n++ % 12)); set(id, on()); run(q); set(id, { break: null }); run(0.7); set(id, on()); run(0.5); set(id, { break: null }); run(35); if (ph(id) !== "seated") fail(`${id} stuck ${ph(id)} after ${q}`); }
 // finishing on a break at every moment, then resumed
 for (let q = 0.1; q < 22; q += 2.1) { const id = "a" + (3 + (n++ % 12)); set(id, on()); run(q); set(id, { state: "done" }); run(25); if (ph(id) !== "gone") fail(`${id} not gone ${ph(id)}`); set(id, { state: "working", break: null }); run(20); if (ph(id) !== "seated") fail(`${id} resumed ${ph(id)}`); }
+// an employee sits in the break room between jobs and walks from there to the next one, whatever the run is called; never two of them
+{
+  const sam = { id: "s-sam", name: "Sam", dept: "qa", look: null, createdAt: 1, lastJobAt: 1, working: null }, had = agents; staff = [sam]; sync(); run(20);
+  if (ph("staff:s-sam") !== "away:at") fail("Sam waits in the break room: " + ph("staff:s-sam"));
+  let k = 100, was = "staff:s-sam";
+  for (let q = 0.1; q < 24; q += 2.3) {
+    const id = "a" + k++, w = workers.get(was), rests = w.phase === "away"; sam.working = id; agents = [...agents, mk(k, { id, staff: "s-sam", hired: true, born: 1000 + k })]; sync();
+    if (rests && workers.get(id) !== w) fail("Sam is the same person at the next job"); run(45); if (ph(id) !== "seated") fail("Sam at work " + ph(id));
+    sam.working = null; set(id, { state: "done", last: Date.now() - 3600e3 }); run(q); was = id;
+    if (q > 20 && ph(id) !== "away:at") fail("Sam is back in the break room " + ph(id)); if ([...workers.keys()].filter((x) => (st.byId[x] || {}).staff && workers.get(x).phase !== "gone").length > 1 && q > 20) fail("two Sams");
+  }
+  run(30); agents = had; sync(); run(5); if (ph("staff:s-sam") !== "away:at" || workers.has(was)) fail("Sam stays when the old run is forgotten " + ph("staff:s-sam")); staff = []; sync(); if (workers.has("staff:s-sam")) fail("Sam left the staff"); run(2);
+}
 // finished people relax in the lounge, come back when asked to work again, and make room for real breaks
 {
   const now = () => Date.now(), done = () => ({ state: "done", break: null, last: now() });

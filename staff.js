@@ -1,8 +1,11 @@
-// Permanent employees, an optional extra: saved profiles (name, look, section, about, notes) that a
-// freshly hired run can play. Between jobs nothing runs. With nobody on the list nothing changes.
-// Kept in ~/.agent-office/staff.json; under --demo in memory only. The rules are in .agents/STAFF.md.
+// The staff: saved profiles (name, look, section, about, notes) that a freshly started run plays.
+// Everybody hired from the page is on it. Between jobs nothing runs, and they sit in the break room, which all
+// projects share. A new job goes to somebody who is free there; only when nobody is, somebody new is hired.
+// Kept in ~/.agent-office/staff.json; under --demo in memory only.
 //   api(body)            POST /api/staff: add, edit, remove, note
 //   hireFor(id, job)     POST /api/hire with staff: one job at a time, the profile goes into that run's prompt only
+//   assign(job)          POST /api/hire without staff, and messages for somebody new: whoever is free, else a new employee
+//   dismiss(agentId)     this run was fired: whoever played it is off the staff
 //   onExit(run), poll()  a job ended: its last "Note: ..." lines become suggestions for the user to accept or drop
 //   list(), staffOf(agentId), lookOf(agentId)   for the view
 // The routes return { status, body }.
@@ -90,8 +93,8 @@ function tidy(e) {
     createdAt: num(e.createdAt), jobs: num(e.jobs), lastJobAt: num(e.lastJobAt),
     suggestions: (Array.isArray(e.suggestions) ? e.suggestions : []).filter((s) => isMap(s) && /^[\w-]{1,32}$/.test(s.id) && typeof s.text === "string").map((s) => ({ id: s.id, text: oneLine(s.text).slice(0, MAX_LINE), at: num(s.at) })).slice(-MAX_SUGGESTIONS),
     // not for the page: the runs this person played { id, at, exit: the end we have dealt with, pos: log read up to here }, and a hire in progress
-    runs: (Array.isArray(e.runs) ? e.runs : []).filter((r) => isMap(r) && RUN.test(r.id)).map((r) => ({ id: r.id, at: num(r.at), exit: num(r.exit), pos: num(r.pos) })),
-    ...(isMap(e.claim) && typeof e.claim.key === "string" && { claim: { key: e.claim.key, at: num(e.claim.at) } }),
+    runs: (Array.isArray(e.runs) ? e.runs : []).filter((r) => isMap(r) && RUN.test(r.id)).map((r) => ({ id: r.id, at: num(r.at), exit: num(r.exit), pos: num(r.pos), ...(typeof r.project === "string" && { project: r.project }) })),
+    ...(isMap(e.claim) && typeof e.claim.key === "string" && { claim: { key: e.claim.key, at: num(e.claim.at), ...(typeof e.claim.run === "string" && { run: e.claim.run }) } }),
   };
 }
 
@@ -141,7 +144,7 @@ const claimed = (e) => !!e.claim && Date.now() - e.claim.at < CLAIM_MS;
 const ownerOf = (agentId) => people().find((e) => e.runs.some((r) => r.id === agentId)) || null;
 // "Maya is already working" when the person who played this run has another job now, else "" (asked before a run is restarted)
 function busy(agentId) {
-  const e = ownerOf(agentId); return e && (claimed(e) || jobOf(e, agentId)) ? e.name + " is already working" : "";
+  const e = ownerOf(agentId); return e && (claimed(e) && e.claim.run !== agentId || jobOf(e, agentId)) ? e.name + " is already working" : "";
 }
 // The same for a run that is about to be asked back: { error }, or the person is taken (in the file, so also for another
 // server) until release() is called, when the run is known to be going. Somebody who is no employee is always free.
@@ -150,13 +153,21 @@ function hold(agentId) {
   const res = answered(() => change((all) => {
     const x = all.find((y) => y.id === e.id); if (!x) return null;
     if (claimed(x) || jobOf(x, agentId)) refuse(409, x.name + " is already working");
-    x.claim = { key, at: Date.now() }; return null;
+    x.claim = { key, at: Date.now(), run: agentId }; return null;      // run: more messages for this same run may queue up meanwhile
   }));
   if (res) return { error: res.body.error };
   return { release() { try { change((all) => { const x = all.find((y) => y.id === e.id); if (x && x.claim && x.claim.key === key) delete x.claim; }); } catch { /* it ends by itself */ } } };
 }
 const staffOf = (agentId) => { const e = ownerOf(agentId); return e ? { id: e.id, look: { ...e.look } } : null; };
-const lookOf = (agentId) => (staffOf(agentId) || { look: null }).look;
+// somebody who was just fired still looks like themselves on the way out
+const left = new Map();
+const lookOf = (agentId) => (staffOf(agentId) || { look: left.get(agentId) || null }).look;
+function dismiss(agentId) {
+  const e = ownerOf(agentId); if (!e) return false;
+  left.set(agentId, { ...e.look });
+  answered(() => change((all) => { const x = all.find((y) => y.id === e.id); if (x) all.splice(all.indexOf(x), 1); return null; }));
+  return true;
+}
 // the list as the page gets it; --private keeps the user's own texts off the screen
 function list(hide = isPrivate()) {
   const all = people(), now = all.length ? snapshot() : null;
@@ -220,31 +231,68 @@ function promptFor(e, task) {
     `When you are done: only if you learned something lasting about how the user wants this KIND of work done, end your final message with at most 3 lines that each start with "Note: " (one short sentence each). Never facts about this project (those belong in its CLAUDE.md), secrets or file contents. The user decides whether ${e.name} keeps them. Usually there is nothing to note, and then leave these lines out.`,
   ].join("\n");
 }
-// { status, body: { ok, id, name, staff } }. The place is claimed in the file first, so two clicks (or two servers) start one job.
+const isFree = (e, runs) => !claimed(e) && !jobOf(e, null, runs);
+// Who of the free people suits a job best: their own section first, then who knows the project, then who has rested longest
+function bestFree(all, dept, project) {
+  const runs = snapshot(), knows = (e) => e.runs.some((r) => r.project === project), key = (e) => (e.dept === dept ? 0 : 2) + (knows(e) ? 0 : 1);
+  return all.filter((e) => isFree(e, runs)).sort((a, b) => key(a) - key(b) || a.lastJobAt - b.lastJobAt)[0] || null;
+}
+// a name nobody in the office or on the staff has
+function newName(all) {
+  const T = config.transcripts, used = new Set(all.map((e) => e.name.toLowerCase()));
+  for (let i = 0; i < 500; i++) { const n = T && T.nameFor ? T.nameFor(crypto.randomBytes(4).toString("hex")) : "Agent " + (i + 1); if (!used.has(n.toLowerCase())) return n; }
+  return "Agent " + crypto.randomBytes(3).toString("hex");
+}
+// The place is claimed in the file first, so two clicks (or two servers) start one job.
+const claim = (x, key) => { x.claim = { key, at: Date.now() }; return copy(x); };
+const realProject = (b) => { const T = config.transcripts; return (isPrivate() && T.realProject && T.realProject(b.project)) || b.project; };
 async function hireFor(staffId, job) {
   const b = isMap(job) ? job : {}, key = crypto.randomBytes(6).toString("hex"); let e;
-  const drop = (x) => { if (x && x.claim && x.claim.key === key) delete x.claim; };
   const res = answered(() => change((all) => {
-    const x = pick(all, staffId); if (claimed(x) || jobOf(x)) refuse(409, x.name + " is already working");
-    x.claim = { key, at: Date.now() }; e = copy(x); return null;
+    const x = pick(all, staffId); if (!isFree(x)) refuse(409, x.name + " is already working");
+    e = claim(x, key); return null;
+  }));
+  return res || play(e, key, b, {});
+}
+// A job for nobody in particular: somebody from the break room, else somebody new who joins the staff.
+// job: { project, dept, task, name?, fresh? }; with a name it is for that employee, or for somebody new called that;
+// fresh: somebody new in any case. more: for control.js (maxTask). The reply says in "fresh" whether they are new.
+async function assign(job, more = {}) {
+  const b = isMap(job) ? job : {}, key = crypto.randomBytes(6).toString("hex"), name = typeof b.name === "string" ? b.name.trim().replace(/\s+/g, " ") : ""; let e, fresh = false;
+  if (b.name != null && b.name !== "" && typeof b.name !== "string") return no(400, "name must be text");
+  const real = realProject(b); if (typeof b.dept !== "string" || !Roles.isDept(b.dept, real)) return no(400, "unknown section");
+  const res = answered(() => change((all) => {
+    let x = name ? all.find((y) => y.name.toLowerCase() === name.toLowerCase()) : b.fresh ? null : bestFree(all, b.dept, real);
+    if (x && b.fresh) refuse(409, "there is already somebody called " + x.name);
+    if (x && !isFree(x)) refuse(409, x.name + " is already working");
+    if (!x) { fresh = true; const id = ops.add(all, { name: name || newName(all), dept: b.dept }); x = all.find((y) => y.id === id); }
+    e = claim(x, key); return null;
   }));
   if (res) return res;
+  const out = await play(e, key, b, more);
+  if (out.status === 200) out.body.fresh = fresh;
+  else if (fresh) answered(() => change((all) => { const x = all.find((y) => y.id === e.id); if (x && !x.runs.length) all.splice(all.indexOf(x), 1); return null; }));   // never started: never joined
+  return out;
+}
+// Starts the run of employee e, who was claimed with this key. { status, body: { ok, id, name, staff } }
+async function play(e, key, b, more) {
+  const real = realProject(b);
   let out = { ok: false, status: 500, error: "could not start" };
   try {
-    const T = config.transcripts, real = (isPrivate() && T.realProject && T.realProject(b.project)) || b.project;
-    // their own section may not exist in this project: then the general one
-    const spec = { project: b.project, task: b.task, name: e.name, dept: Roles.isDept(e.dept, real) ? e.dept : "general" }, wrap = (task) => promptFor(e, task);
-    out = await (config.demo ? config.launch(spec) : C.hireRun(spec, C.hireCtx({ wrap })));
+    // the section that was asked for, else their own; that may not exist in this project: then the general one
+    const dept = [b.dept, e.dept].find((d) => typeof d === "string" && Roles.isDept(d, real)) || "general";
+    const spec = { project: b.project, task: b.task, name: e.name, dept }, wrap = (task) => promptFor(e, task);
+    out = await (config.demo ? config.launch(spec) : C.hireRun(spec, C.hireCtx({ ...more, wrap })));
   } finally {
     answered(() => change((all) => {
-      const x = all.find((y) => y.id === staffId); if (!x) return;
-      drop(x); if (!out.ok) return;
-      const at = Date.now(); x.jobs++; x.lastJobAt = at; x.runs.push({ id: out.id, at, exit: 0, pos: 0 });
-      const old = x.runs.filter((r) => at - r.at > C.KEEP_MS && !runOf(r.id)); x.runs = x.runs.filter((r) => !old.includes(r));
+      const x = all.find((y) => y.id === e.id); if (!x) return;
+      if (x.claim && x.claim.key === key) delete x.claim; if (!out.ok) return;
+      const at = Date.now(); x.jobs++; x.lastJobAt = at; x.runs.push({ id: out.id, at, exit: 0, pos: 0, project: real });
+      const old = x.runs.filter((r) => at - r.at > C.KEEP_MS && !r.project && !runOf(r.id)); x.runs = x.runs.filter((r) => !old.includes(r));
       while (x.runs.length > MAX_RUNS) x.runs.shift();
     }));
   }
-  return out.ok ? ok({ id: out.id, name: out.name, ...(out.pid && { pid: out.pid }), staff: staffId }) : no(out.status || 400, out.error);
+  return out.ok ? ok({ id: out.id, name: out.name, ...(out.pid && { pid: out.pid }), staff: e.id }) : no(out.status || 400, out.error);
 }
 
 // ---------- after a job ----------
@@ -327,8 +375,8 @@ let wired = false;
 function configure(o) {
   Object.assign(config, o || {});
   if (config.demo) memory = demoStaff();
-  if (config.transcripts && typeof config.transcripts.configure === "function") config.transcripts.configure({ staffOf, staff: list });
+  if (config.transcripts && typeof config.transcripts.configure === "function") config.transcripts.configure({ staffOf, lookOf, staff: list });
   if (!config.demo && !wired) { wired = true; C.events.on("exit", (r) => { try { onExit(r); } catch { /* poll() tries again */ } }); }
 }
 
-module.exports = { configure, list, api, hireFor, onExit, poll, staffOf, lookOf, busy, hold, startDemo, looks, promptFor, notesIn, MAX_STAFF, MAX_ABOUT, MAX_NOTES };
+module.exports = { configure, list, api, hireFor, assign, dismiss, onExit, poll, staffOf, lookOf, busy, hold, startDemo, looks, promptFor, notesIn, MAX_STAFF, MAX_ABOUT, MAX_NOTES };

@@ -24,11 +24,11 @@ To see it without any agents, run `node server.js --demo`.
 
 ## Talk to your agents
 
-Pick a project in the bar at the bottom, type what you want (press / to get there) and send it. If that project has a lead (a main Claude session) at work, the lead gets it and does it or hands it on. If not, a new agent is hired for it. To talk to one person, click them and press Message: the bar then writes to them, once. Short orders work too, such as "give Pixel a break" or "hire someone for docs to fix the guide". Speak does the same with your microphone, in browsers that have speech recognition; in some of them, Chrome for example, the browser maker turns the sound into text on its own servers.
+Pick a project in the bar at the bottom, type what you want (press / to get there) and send it. If that project has a lead (a main Claude session) at work, the lead gets it and does it or hands it on. If not, somebody free from the break room does it, and only when nobody is free is somebody new hired. To talk to one person, click them and press Message: the bar then writes to them, once. Short orders work too, such as "give Pixel a break" or "hire someone for docs to fix the guide". Speak does the same with your microphone, in browsers that have speech recognition; in some of them, Chrome for example, the browser maker turns the sound into text on its own servers.
 
 A message reaches an agent at its next step, the next time it uses a tool. Nothing can wake a Claude session that is idle: the message then waits, and the page says so. "Delivered" only appears once the agent really has it. A finished agent that you hired starts again with your message.
 
-**Break** holds an agent at its next step for 10 minutes. It walks to the lounge or the playground and costs no tokens there. "Back to work" ends the break early.
+**Break** holds an agent at its next step for 10 minutes. It walks to the break room or the playground and costs no tokens there. "Back to work" ends the break early.
 
 Messages, breaks and firing need a hook. Install it once (it adds one PreToolUse hook to `~/.claude/settings.json`, backs the file up first, and leaves your other settings alone):
 
@@ -49,19 +49,21 @@ Without the hook, a fired worker still leaves the office, but the agent keeps wo
 
 Hire adds a new agent: pick a project, a section and a task. It runs `claude -p` in that project's folder in auto mode, so it can edit files and run commands there without asking. At most 6 hires run at once. A hired run keeps going if the server stops; its output is in `~/.agent-office/runs/`, where files older than a week are deleted.
 
-## Staff (optional)
+## Staff
 
-Agents normally come for one task and leave. "Staff" keeps employees: a name, a look you choose, what they are good at, and notes about how you like things done. Give one a job and a new run starts with that profile; between jobs nothing runs and no tokens are used. After a job they may suggest a note, which is only kept if you accept it.
+Everybody you hire stays on the staff: a name, a look, what they are good at, and notes about how you like things done. Between jobs they sit in the break room, which all projects share; nothing runs there and no tokens are used. A new task goes to somebody who is free: first somebody from the right section, then somebody who knows the project, then whoever has rested longest. Somebody new is hired only when nobody is free, so the staff does not pile up. Under "New task" you can also pick a person, or ask for somebody new.
 
-Anyone already in the office can join the staff: click them and press "Make permanent" (or right-click them). They keep their name, look and section, and what they are doing now counts as their first job. Only the profile is kept, not everything the agent had read or said.
+Every job is a fresh run that starts with the person's profile, so they bring their notes, not everything they read before. Firing somebody takes them off the staff. Press "Staff" to see everybody, change them or give one a job. After a job they may suggest a note, which is only kept if you accept it.
+
+Agents that Claude Code starts by itself still come for one task and leave, and do not come from the break room. They can join the staff too: click them and press "Make permanent" (or right-click them). They keep their name, look and section, and what they are doing now counts as their first job. Only the profile is kept, not everything the agent had read or said.
 
 ## Floors in view
 
-You see one floor at a time. The row under the top bar lists your projects. To see more floors at once, open View and choose 2, 3, 4, 6 or all of them. Click a name to go to that floor, or use Previous and Next (or the left and right arrow keys) to turn the page. Click the name of a floor that is in view to zoom in on it. The choice is remembered. Agents on the other pages keep working, and the overview on the right still lists every project.
+You see one floor at a time. The dropdown next to the name of the office lists your floors: type to search, and pick one to go there. The left and right arrow keys go to the next floor. To see more floors at once, open View and choose 2, 3, 4, 6 or all of them. Click the name of a floor that is in view to zoom in on it. The choice is remembered. Agents on the other pages keep working, and the overview on the right still lists every project.
 
 ## New projects
 
-"New project" opens a new floor. Type a name and the folder it goes in: the office makes a folder with that name, or uses the one that is already there, and then asks what the first agent should do. The floor stays when nobody is on it. "Remove floor" on an empty floor takes it out of the office; the folder and its files stay. Folders have to be inside your home folder. The list is kept in `~/.agent-office/projects.json`.
+"New project", in the floor dropdown, opens a new floor. Type a name and the folder it goes in: the office makes a folder with that name, or uses the one that is already there, and then asks what the first agent should do. The floor stays when nobody is on it. The bin next to a floor in the dropdown deletes it from the office; the folder and its files stay. That works once nobody is working there, and the floor comes back by itself when an agent works in that folder again. Folders have to be inside your home folder. The list is kept in `~/.agent-office/projects.json`.
 
 ## Sections
 
@@ -69,9 +71,9 @@ An agent's section comes from the words in its name and task (test, UI, API, rev
 
 "Add section" makes a room of your own, on one floor or on all of them. Give it a name, a sign and a few words; new agents whose task has one of the words sit there. The room is there with nobody in it too: click its Hire note to fill it. Click the section to edit or remove it.
 
-## The lounge and the playground
+## The break room and the playground
 
-Agents on a break spend it in the two rooms under the floors. Agents that finish their work go there too, after handing their report to the lead, so you can see who is done. The newest finished ones stay for up to half an hour, while there are seats; a real break always gets the seat first. They drink coffee, nap, read, play table tennis or the arcade game, dance at the jukebox, paint, stack blocks or drive the robot, and move on to something else now and then. It is only for show: they are really paused, and nothing is built or run there. Press "Lounge" (or L) to fill the view with both rooms. "Call everyone back" ends all breaks.
+Agents on a break spend it in the two rooms under the floors. Your staff sit there between jobs, whichever project they worked on last. Other agents that finish their work go there too, after handing their report to the lead, and stay for up to half an hour, while there are seats; a real break always gets the seat first. They drink coffee, nap, read, play table tennis or the arcade game, dance at the jukebox, paint, stack blocks or drive the robot, and move on to something else now and then. It is only for show: they are really paused, and nothing is built or run there. Press "Break room" (or L) to fill the view with both rooms. "End all breaks" calls everybody on a break back.
 
 ## Music and sounds
 

@@ -46,7 +46,7 @@ function out(status, fields) {
 }
 const no = (status, error, more) => out(status, { error, ...more });
 // set by demo(); the buttons do nothing useful before it runs
-const S = { push: null, P: null, floors: [], edited: {}, n: 0, m: 0, messages: [] };
+const S = { push: null, P: null, floors: [], closed: {}, edited: {}, n: 0, m: 0, messages: [] };
 
 // "--crowd N" from the command line, for when server.js does not pass it
 function crowdArg() {
@@ -133,7 +133,7 @@ function hire(body) {
   if (!S.push) return no(503, "demo not running");
   if (!has(S.P, project)) return no(400, "unknown project");
   if (!isDept(dept, project)) return no(400, "unknown section");
-  if (!task || task.length > 2000) return no(400, "task must be 1-2000 characters");
+  if (!task || task.length > 4000) return no(400, "task must be 1-4000 characters");
   return take(project, dept, task, b.name);
 }
 function note(to, a, text, state, group) {
@@ -166,8 +166,10 @@ function message(body) {
   if (to.kind === "new") {
     if (!has(S.P, project)) return no(400, "unknown project");
     if (!isDept(to.dept, project)) return no(400, "unknown section");
-    const r = take(project, to.dept, text, to.name); if (!r.ok) return r;
-    return sent([note({ kind: "new", project, dept: to.dept }, agents.get(r.id), text, "delivered", group)], "delivered");   // it starts with it
+    return Staff.assign({ project, dept: to.dept, task: text, name: to.name }).then(({ status, body: r }) => {
+      if (!r.ok) return no(status, r.error);
+      const s = sent([note({ kind: "new", project, dept: to.dept }, agents.get(r.id), text, "delivered", group)], "delivered"); s.body.fresh = r.fresh; return s;   // they start with it
+    });
   }
   return no(400, "unknown recipient");
 }
@@ -213,7 +215,7 @@ function section(body) {
 function project(body) {
   const b = body || {}, name = typeof b.name === "string" ? b.name.trim() : "", p = real(b.project);
   if (!S.push) return no(503, "demo not running");
-  if (b.op === "remove") { if (!S.floors.includes(p)) return no(404, "no such floor"); S.floors = S.floors.filter((x) => x !== p); S.push(); return out(200, { project: b.project }); }
+  if (b.op === "remove") { const busy = team(p)[0]; if (!S.floors.includes(p) && ![...agents.values()].some((a) => a.project === p)) return no(404, "no such floor"); if (busy) return no(409, busy.name + " is still working there. Wait until they are done, or fire them first"); S.floors = S.floors.filter((x) => x !== p); S.closed[p] = Date.now(); S.push(); return out(200, { project: b.project }); }
   if (b.op !== "add") return no(400, "unknown op");
   if (!/^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,59}$/u.test(name)) return no(400, "Use letters, digits, spaces, dots and dashes in the name (60 at most).");
   const made = !has(S.P, name);
@@ -270,7 +272,7 @@ function demo(push, opts = {}) {
   const P = crowd ? { ...DEMO_PROJECTS, ...CROWD_PROJECTS } : { ...DEMO_PROJECTS };
   const next = {}, edited = S.edited = {};   // project -> how many left so far; project -> [{ id, f, t }] recent edits
   Object.assign(S, { push, P });
-  T.configure({ breakOf: (id, x) => x.break, office: extras, floors: () => S.floors.map((p) => "/demo/" + p) });
+  T.configure({ breakOf: (id, x) => x.break, office: extras, floors: () => S.floors.map((p) => "/demo/" + p), closed: () => S.closed });
   setSections([SECTION]);
   let t0 = Date.now() - 150e3;
   for (const [p, d] of Object.entries(P)) {

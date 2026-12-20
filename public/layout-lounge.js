@@ -162,7 +162,7 @@ export function loungeLayout(rect, z) {
     x: rect.x, y: rect.y, w: W, h: HH, box: { x: rect.x, y: rect.y, w: W, h: HH }, zoom: z, head: WALL * z, wallTop: Math.round(WALL * z * 0.45),
     door: { x: X(split1 - HALL / 2), y: rect.y + HH }, hall: { x: X(split1 - HALL), y: Y(WALL), w: HALL * z, h: HH - WALL * z }, walkY: 0,
     rooms: {
-      lounge: { x: rect.x, y: rect.y, w: split1 * z, h: HH, label: "Lounge" },
+      lounge: { x: rect.x, y: rect.y, w: split1 * z, h: HH, label: "Break room" },
       play: { x: X(split1), y: rect.y, w: W - split1 * z, h: HH, label: "Playground" },
     },
     items: [], spots: [], standing: [], lanes: [],

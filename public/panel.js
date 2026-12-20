@@ -5,7 +5,7 @@
 // Views return plain descriptions that patch() applies in place. While the mouse is in the panel lists
 // keep their rows and order (text still updates) and count what is waiting as "3 new", so nothing moves
 // under the pointer. The buttons sit in a dock at the bottom.
-import { st, $, el, linkLog, short, mins, dept, isLead, leadOf, nameOf, projectName, resting, ownFloors } from "./state.js";
+import { st, $, el, linkLog, short, mins, dept, isLead, leadOf, nameOf, projectName, resting, ownFloors, isIdle, freeStaff } from "./state.js";
 import { DEPTS, DEPT_ORDER } from "./kinds.js";
 import { DEPT_ICON } from "./pixels.js";
 import * as Controls from "./controls.js";
@@ -49,7 +49,7 @@ let form = null, ask = null;     // the open section form; the question open in 
 function go({ picked = null, section = null, lounge = false } = {}, viaKeyboard, land = []) {
   Object.assign(st, { picked, section, lounge }); if (st.target && st.target.id !== picked && !drafting()) st.target = null;   // a half-written message keeps its receiver
   form = ask = null; if (!picked && /^[pl]:/.test(view)) view = "";      // left on purpose: side() must not go back by itself
-  const home = section ? section.project : st.byId[picked] || leadOf(picked) ? projectName(st.byId[picked] || leadOf(picked)) : null;
+  const home = isIdle(picked) ? null : section ? section.project : st.byId[picked] || leadOf(picked) ? projectName(st.byId[picked] || leadOf(picked)) : null;
   if (st.focus && home && st.focus !== home && !(st.focus === "@lounge" && loungeAt(picked))) Controls.setFocus(st.focus === "@lounge" ? null : home);   // they are on another floor: go there
   else if (!st.focus && home && !(picked && loungeAt(picked))) Controls.showFloor(home);             // or on another page
   side(); reveal(picked); markDirty();
@@ -97,7 +97,7 @@ function updates(want, big) {
     const add = (k, t, text, more) => out.push({ k: a.id + k, id: a.id, name: a.name, t, text, more });
     if (a.fired) add("fired", a.firedAt || a.last, "was fired");
     else if (a.state === "done") add("done", a.last, a.task ? "finished: " + a.task : "finished", big ? "" : a.said);
-    if (a.hired) add("hired", a.born, "was hired");
+    if (a.hired) add("hired", a.born, (staffOf(a) || {}).jobs > 1 ? "started a new job" : "was hired");
     if (big) { if (a.state === "quiet") add("quiet", a.last, "has gone quiet"); continue; }
     const open = new Map();                            // the same thing again within a few minutes is one row, which keeps its place
     for (const l of steps.values()) {
@@ -169,7 +169,7 @@ function row(r, now) {
 const breakLine = (a, now) => (a.break.state === "on" ? `${pastime(a.id) || "on a break"}, back in ${mins(Math.max(0, a.break.until - now))}` : "takes a break after this step");
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 function nowLine(a, now) {
-  return a.fired ? "was fired" : a.state === "done" ? `finished after ${mins(a.last - a.born)}${resting(a) && pastime(a.id) ? ", now " + pastime(a.id) : ""}` : a.break ? breakLine(a, now) : a.state === "quiet" ? `quiet for ${mins(now - a.last)}` : a.text || "working";
+  return a.fired ? "was fired" : a.state === "done" ? `${a.idle ? "free" : "finished after " + mins(a.last - a.born)}${resting(a) && pastime(a.id) ? ", now " + pastime(a.id) : ""}` : a.break ? breakLine(a, now) : a.state === "quiet" ? `quiet for ${mins(now - a.last)}` : a.text || "working";
 }
 const person = (now) => ({ a }) => btn(a.id, null, open(a.id), { cls: "person", kids: [h("n", "b", { text: a.name }), a.task ? h("task", "span", { cls: "task", text: a.task }) : null, h("now", "span", { cls: "now", text: cap(nowLine(a, now)) })] });
 const people = (A) => A.map((a) => ({ k: a.id, a }));
@@ -210,15 +210,15 @@ function overview(now) {
   const lines = steady("lines", [...group].map(([k, who]) => ({ k, who })), (r) => ({ k: r.k, who: [] })).rows.map(({ k, who }) => floor
     ? rowLink("s:" + k, sectionLabel(k), who.length ? tally(who) : "nobody yet", (e) => pickSection({ project: floor, dept: k }, e.detail === 0))
     : rowLink("f:" + k, k, who.length ? tally(who) : "nobody yet", (e) => { Controls.setFocus(k); side(); if (e.detail === 0) who0(); }, "Go to this floor"));
-  const out = [...st.data.agents, ...st.leads].filter((a) => a.break).length, free = st.data.agents.filter(resting).length;
+  const out = [...st.data.agents, ...st.leads].filter((a) => a.break).length, free = freeStaff().length;
   const bare = floor && !A.length;
-  if (ask === "close") return [heading(floor, "", goBack), question(`Remove ${floor} from the office? The folder and its files stay.`, "Remove", () => send("close", "project", { op: "remove", project: floor }, () => { ask = null; Controls.setFocus(null); }), "close")];
+  if (ask === "close") return [heading(floor, "", goBack), question(`Delete ${floor} from the office? The folder and its files stay.`, "Delete", () => send("close", "project", { op: "remove", project: floor }, () => { ask = null; Controls.setFocus(null); }), "close")];
   return [
     heading(floor || "Overview", "", floor ? (e) => { Controls.setFocus(null); side(); if (e.detail === 0) who0(); } : null),
-    bare ? p("none", "Nobody works here yet. Hire somebody and tell them what to make.", "none") : lines.length ? null : p("none", "Nobody is in yet.", "none"), ...lines,
-    floor ? null : rowLink("lounge", "Lounge", [out && `${out} on a break`, free && `${free} finished`].filter(Boolean).join(", ") || "empty", (e) => pickLounge(e.detail === 0)),
+    bare ? p("none", "Nobody works here yet. Press New task and say what to make.", "none") : lines.length ? null : p("none", "Nobody is in yet.", "none"), ...lines,
+    floor ? null : rowLink("lounge", "Break room", [free && `${free} free for a job`, out && `${out} on a break`].filter(Boolean).join(", ") || "empty", (e) => pickLounge(e.detail === 0)),
     list("news", "Latest", newest([...updates((a) => !floor || projectName(a) === floor, true)]), (r) => row(r, now), { none: "Nothing to report yet." }),
-    floor ? dock(ACT("hire", "Hire here", () => Controls.openHire({ project: floor })), ACT("add", "Add section", () => sectionForm({ project: floor })), bare && ownFloors().includes(floor) ? ACT("close", "Remove floor", () => asking("close")) : null)
+    floor ? dock(ACT("hire", "New task", () => Controls.openHire({ project: floor })), ACT("add", "Add section", () => sectionForm({ project: floor })), ACT("close", "Delete floor", () => asking("close"), { off: A.some(atWork), title: A.some(atWork) ? "Somebody is still working here" : "Asks first. The folder stays" }))
       : dock(ACT("newProject", "New project", () => projectForm())),
   ];
 }
@@ -235,11 +235,25 @@ function section(now) {
     list("people", "People", people(A.filter(atWork)), person(now), { none: "Nobody is working here right now.", refresh: freshPerson }),
     list("finished", "Finished tasks", newest(done), (r) => row(r, now)),
     list("updates", "Updates", newest([...updates(mine), ...sentToSection(s)]), (r) => row(r, now), { none: "Nothing yet. Changed files, tests and results show up here." }),
-    dock(ACT("hire", "Hire here", () => Controls.openHire(s)), breakButton(A, s), own ? ACT("edit", "Edit section", () => sectionForm(own)) : null),
+    dock(ACT("hire", "New task", () => Controls.openHire(s)), breakButton(A, s), own ? ACT("edit", "Edit section", () => sectionForm(own)) : null),
   ];
 }
 
 // ---------- one person ----------
+const jobButton = (a) => ACT("job", "Give a job", () => openStaff(a.staff, { project: Controls.projects().includes(a.project) ? a.project : null }));
+const isFree = (a) => freeStaff().some((s) => s.id === a.staff);
+// somebody on the staff between jobs, with no finished run on screen
+function idleView(a, now) {
+  const s = staffOf(a) || {};
+  return [
+    heading(a.name, sectionLabel(a.dept), goBack),
+    btn("staff", "Staff profile", () => openStaff(a.staff), { cls: "link more" }),
+    p("now", cap(nowLine(a, now)), "now"),
+    p("facts", s.jobs ? `${count(s.jobs, "job")} done, the last ${mins(now - s.lastJobAt)} ago` : "No jobs yet", "facts"),
+    s.about ? p("said", s.about, "said") : null,
+    dock(jobButton(a)),
+  ];
+}
 function personView(a, now) {
   const live = atWork(a), place = `${labelOf(a)}, ${projectName(a)}`;
   const steps = []; for (const l of [...(a.log || [])].reverse()) if (!steps.length || steps[steps.length - 1].text !== l.text) steps.push({ k: l.t + l.kind + l.text, text: l.text, t: l.t });
@@ -255,8 +269,8 @@ function personView(a, now) {
     list("messages", "Your messages", newest(sentTo(a.id)), (r) => row({ ...r, name: "" }, now)),
     list("steps", "Recent steps", steps, (r) => row(r, now), { none: "No steps yet." }),
     mates.length ? h("mates", "section", { cls: "mates" }, h("head", "div", { cls: "head" }, h("t", "h3", { text: "Worked with" })), ...mates.map((m) => btn(m.k, m.name, open(m.k), { cls: "link" }))) : null,
-    ask === "fire" && live ? question(`Fire ${a.name}? This stops the real agent at its next step.${st.data.demo ? " (Demo: nothing real is stopped.)" : ""}`, "Fire", () => send("fire", "fire", { id: a.id }, (r) => { ask = null; Controls.toast(`${r.name || a.name} was fired.`); }), "fire")
-      : dock(messageButton(a), breakButton([a], { id: a.id }, true), praiseButton(a), ACT("fire", "Fire", () => asking("fire"), { off: !live, title: live ? "Asks first" : "Not working any more" })),
+    ask === "fire" && live ? question(`Fire ${a.name}? This stops the real agent at its next step.${staffOf(a) ? " They leave the staff, and their notes go with them." : ""}${st.data.demo ? " (Demo: nothing real is stopped.)" : ""}`, "Fire", () => send("fire", "fire", { id: a.id }, (r) => { ask = null; Controls.toast(`${r.name || a.name} was fired.`); }), "fire")
+      : dock(messageButton(a), breakButton([a], { id: a.id }, true), praiseButton(a), !live && isFree(a) && st.figures.get(a.staff) === a.id ? jobButton(a) : ACT("fire", "Fire", () => asking("fire"), { off: !live, title: live ? "Asks first" : "Not working any more" })),
   ];
 }
 const messageButton = (a) => ACT("message", "Message", () => writeTo(a.id), { off: a.canMessage === false, title: a.canMessage === false ? "This run has ended and cannot be reached" : null });
@@ -300,16 +314,17 @@ function leadView(id, now) {
   ];
 }
 
-// ---------- the lounge and the playground: everybody on a break ----------
+// ---------- the break room and the playground: free employees of every project, and everybody on a break ----------
 function loungeView(now) {
   const off = [...st.data.agents, ...st.leads].filter((a) => a.break), fresh = (r) => { const a = st.byId[r.k] || leadOf(r.k); return a && { k: r.k, a }; };
-  const free = st.data.agents.filter(resting).sort((a, b) => b.last - a.last);
+  const ours = freeStaff().map((s) => st.byId[st.figures.get(s.id)]).filter((a) => a && a.state === "done").sort((a, b) => b.last - a.last), free = st.data.agents.filter((a) => resting(a) && !a.staff).sort((a, b) => b.last - a.last);
   const home = () => Promise.all(off.map((a) => post("break", { id: a.id, on: false }))).then((R) => R.find((r) => !r.ok) || { ok: true });
   return [
-    heading("Lounge", "", goBack),
-    list("people", "On a break", people(off), ({ a }) => btn(a.id, null, open(a.id), { cls: "person", kids: [h("n", "b", { text: a.name || "Lead" }), h("now", "span", { cls: "now", text: a.break ? cap(breakLine(a, now)) : "Back at work" })] }), { none: "Nobody is on a break right now. Pick somebody and press Break: they come here, and a break costs no tokens.", refresh: fresh }),
+    heading("Break room", "Shared by every project", goBack),
+    list("ours", "Free for a job", people(ours), ({ a }) => btn(a.id, null, open(a.id), { cls: "person", kids: [h("n", "b", { text: a.name }), h("task", "span", { cls: "task", text: labelOf(a) }), h("now", "span", { cls: "now", text: cap(pastime(a.id) || "free") })] }), { none: "Nobody is free. The next task goes to somebody new, who stays on the staff.", refresh: freshPerson }),
+    off.length ? list("people", "On a break", people(off), ({ a }) => btn(a.id, null, open(a.id), { cls: "person", kids: [h("n", "b", { text: a.name || "Lead" }), h("now", "span", { cls: "now", text: a.break ? cap(breakLine(a, now)) : "Back at work" })] }), { refresh: fresh }) : null,
     free.length ? list("free", "Finished their work", people(free), person(now), { refresh: freshPerson }) : null,
-    dock(ACT("home", "Call everyone back", () => send("home", null, null, null, home), { off: !off.length })),
+    dock(ACT("hire", "New task", () => Controls.openHire()), off.length ? ACT("home", "End all breaks", () => send("home", null, null, null, home)) : null),
   ];
 }
 
@@ -386,7 +401,7 @@ export function side() {
   const id = form ? "form:" + (form.id || "") : a ? "p:" + a.id : lead ? "l:" + st.picked : st.section ? `s:${st.section.project}/${st.section.dept}` : lounge ? "lounge" : "o:" + (st.focus || "");
   const had = panelFocused() ? document.activeElement : null, k = had && had.dataset.k, turn = id !== view;
   if (turn) { view = id; kept = {}; limit = {}; who.replaceChildren(); }
-  patch(who, form ? formView() : a ? personView(a, now) : lead ? leadView(st.picked, now) : st.section ? section(now) : lounge ? loungeView(now) : overview(now));
+  patch(who, form ? formView() : a ? (a.idle ? idleView : personView)(a, now) : lead ? leadView(st.picked, now) : st.section ? section(now) : lounge ? loungeView(now) : overview(now));
   drawn = view; if (turn && hold) still(true);
   if (turn) { aside.scrollTop = 0; who.classList.remove("turn"); void who.offsetWidth; who.classList.add("turn"); }
   if (had && !had.isConnected) (find(k) || who.querySelector("button"))?.focus({ preventScroll: true });

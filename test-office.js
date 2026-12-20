@@ -159,9 +159,16 @@ process.on("exit", () => { for (const c of calls()) try { process.kill(c.pid, "S
   r = O.project({ op: "add", name: "my shop", where: "~/work" }); assert.deepStrictEqual([r.status, r.body.project, r.body.made], [200, "my shop", true]); assert.ok(fs.statSync(path.join(WORK, "my shop")).isDirectory());
   assert.deepStrictEqual(named("my shop"), { project: "my shop", hasCwd: true, own: true }); assert.strictEqual(T.view().projectHome, "~/work", "the next one goes beside it");
   r = O.project({ op: "add", name: "Old-App" }); assert.deepStrictEqual([r.body.project, r.body.made], ["Old-App", false]); assert.strictEqual(O.project({ op: "add", name: "Old-App" }).status, 200); assert.strictEqual(json("projects.json").length, 2);
-  r = await C.hire({ project: "my shop", dept: "docs", task: "Write a README", name: "Clay" }); assert.strictEqual(r.status, 200, JSON.stringify(r)); await wait(() => shown(r.body.id)); assert.strictEqual(shown(r.body.id).project, "my shop"); await wait(() => calls().some((c) => c.cwd === path.join(WORK, "my shop")));
+  r = await C.hire({ project: "my shop", dept: "docs", task: "Write a README", name: "Clay" }); assert.strictEqual(r.status, 200, JSON.stringify(r)); assert.match(O.project({ op: "remove", project: "my shop" }).body.error, /^Clay is still working there/, "also before they are seen"); await wait(() => shown(r.body.id)); assert.strictEqual(shown(r.body.id).project, "my shop"); await wait(() => calls().some((c) => c.cwd === path.join(WORK, "my shop")));
   T.configure({ private: true }); assert.ok(!JSON.stringify(T.view()).includes("Old-App") && !JSON.stringify(T.view()).includes("~/work")); T.configure({ private: false });
   assert.strictEqual(O.project({ op: "remove", project: "Old-App" }).status, 200); assert.ok(!named("Old-App")); assert.ok(fs.existsSync(path.join(WORK, "Old-App")), "closing a floor keeps the folder"); assert.strictEqual(O.project({ op: "remove", project: "Old-App" }).status, 404);
+  // a floor that is only there because agents worked in it: not while somebody works, and back when somebody works there again
+  const gh = T.agents.get("agent-ghi"), ghWas = { ...gh }, floor = gh.project; Object.assign(gh, { done: false, last: Date.now() }); r = O.project({ op: "remove", project: floor }); assert.strictEqual(r.status, 409); assert.match(r.body.error, /still working there/);
+  for (const x of C.hiredRuns()) if (!x.done && x.project === floor) { stop(x.id); await wait(() => run(x.id).done); }
+  const ours = [...T.agents.values()].filter((a) => a.project === floor), were = ours.map((a) => ({ ...a })), past = Date.now() - 600e3; for (const a of ours) Object.assign(a, { done: true, last: past });
+  assert.strictEqual(O.project({ op: "remove", project: floor }).status, 200); assert.ok(!named(floor) && !T.view().agents.some((a) => a.project === floor)); assert.ok(json("closed.json")[floor] > past);
+  gh.last = Date.now() + 1000; assert.ok(named(floor)); assert.deepStrictEqual(T.view().agents.filter((a) => a.project === floor).map((a) => a.id), ["agent-ghi"]);
+  fs.unlinkSync(path.join(dir, "closed.json")); ours.forEach((a, i) => Object.assign(a, were[i])); Object.assign(gh, ghWas);
 
   // ---- --private: no texts, names or paths, and the shown names work in requests ----
   T.configure({ private: true }); const v = JSON.stringify(T.view());

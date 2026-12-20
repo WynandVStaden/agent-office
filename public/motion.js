@@ -579,10 +579,16 @@ function walkBack(id, w, now) {
 // monitor crossfades when the kind changes, edits launch papers. Workers no longer listed are dropped.
 // Fired agents (a.fired) do the fire run instead of any exit and never come back; hired newcomers
 // (a.hired, arriving after the first load) carry a box in and unpack it.
+let figures = new Map();                                             // staff id -> who they were on screen at the last message
 export function syncWorkers(now, calm) {
   if (st.office.lounge) seatFinished();                                // zoomed in on one floor: as it was
   const live = new Set();
-  for (const a of st.data.agents) {
+  for (const [s, id] of st.figures) {                                  // from the break room to a desk (or back as somebody without a run): the same person walks on
+    const was = figures.get(s), now1 = workers.get(id), w = was !== id && (!now1 || now1.phase === "in" && now - now1.t0 < 1.5) && workers.get(was);      // the run can show up a moment before we know whose it is
+    if (w && w.phase === "away" && w.lg) { workers.delete(was); workers.set(id, w); w.edits = (st.byId[id] || w).edits; }
+  }
+  figures = st.figures;
+  for (const a of [...st.data.agents, ...st.idle]) {
     live.add(a.id); let w = workers.get(a.id); const col = kind(a).color;
     if (!w) {
       // already there on the first load, or arriving finished or fired: no walk

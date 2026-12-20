@@ -248,7 +248,7 @@ assert.deepStrictEqual(priv.map((x) => [x.project, x.dept]), [["Project 1", "doc
     assert.ok(until(() => ag(h.id).state === "done", 200e3)); assert.ok(ag(h.id).canMessage);
     r = D.message({ to: { kind: "agent", id: h.id }, text: "One more thing" }); assert.ok(until(() => msg(r.ids[0]).state === "resumed", 5e3) && ag(h.id).state === "working");
     // somebody new from a message
-    r = D.message({ to: { kind: "new", project: "todo-app", dept: "docs" }, text: "Write a changelog" }); assert.ok(r.state === "delivered" && ag(r.agentIds[0]).task === "Write a changelog");
+    D.message({ to: { kind: "new", project: "todo-app", dept: "docs" }, text: "Write a changelog" }).catch(() => {}); assert.ok(V().agents.some((x) => x.task === "Write a changelog" && x.dept === "docs" && x.hired));   // the reply comes a tick later (staff.js)
     const f = fresh(); D.message({ to: { kind: "agent", id: f.id }, text: "hm" }); D.fire(f.id); run(4e3); assert.strictEqual(V().messages.filter((m) => m.agentId === f.id).pop().state, "failed");
     for (const bad of [D.message({ to: { kind: "agent", id: "x" }, text: "a" }), D.message({ to: {}, text: "a" }), D.message({}), D.break({ id: "x" }), D.break({ id: a.id, minutes: 99 }), D.section({ op: "edit", id: "x" }), D.hire({ project: "constructor", dept: "qa", task: "x" })]) assert.ok(!bad.ok && bad.error && bad.status >= 400);
     // an hour later the lounge still has company, and nothing piles up

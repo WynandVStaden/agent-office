@@ -350,19 +350,20 @@ const demoMod = () => { try { return require("./demo.js"); } catch { return {}; 
 // fire({ id }) -> { status, body }
 function fireRoute(body) {
   body = body || {};
-  if (config.demo) { const d = demoMod(); return typeof d.fire === "function" ? d.fire(String(body.id || "")) : { status: 501, body: { ok: false, error: "not in demo" } }; }
+  if (config.demo) { const d = demoMod(); if (typeof d.fire === "function") { const r = d.fire(String(body.id || "")); if (r.ok && config.staff) config.staff.dismiss(r.id); return r; } return { status: 501, body: { ok: false, error: "not in demo" } }; }
   const T = config.transcripts, r = fire(body.id, { agents: T && T.agents });
-  if (r.ok) markFired(T && T.agents, r);
+  if (r.ok) { markFired(T && T.agents, r); if (config.staff) config.staff.dismiss(r.id); }
   if (r.name) r.name = shownName(r.name);
   const a = !r.ok && T && T.agents && T.agents.get(String(body.id)); if (a && a.name) r.error = r.error.replace(a.name, (n) => shownName(n));
   return reply(r);
 }
-// hire({ project, dept, task, name? }) -> Promise<{ status, body }>
-async function hireRoute(body) {
+// hire({ project, dept, task, name?, staff?, fresh? }) -> Promise<{ status, body }>. With staff.js everybody who is hired is an
+// employee: the one that was asked for, else somebody who is free, else somebody new
+async function hireRoute(body, more) {
   body = body || {};
-  if (body.staff !== undefined && config.staff) return config.staff.hireFor(body.staff, body);
+  if (config.staff) return body.staff !== undefined ? config.staff.hireFor(body.staff, body) : config.staff.assign(body, more);
   if (config.demo) { const d = demoMod(); return typeof d.hire === "function" ? d.hire(body) : { status: 501, body: { ok: false, error: "not in demo" } }; }
-  return reply(await hire(body, hireCtx()));
+  return reply(await hire(body, hireCtx(more)));
 }
 // what a hire from the page needs to know; office.js adds to it
 function hireCtx(more) {

@@ -23,7 +23,8 @@ export const clock = () => performance.now() / 1000;
 // pointer; hoverRoom: { section } or { lounge: "lounge"|"play" } under the pointer since hoverT0;
 // focus: project whose floor fills the view, "@lounge", or null for all floors; fadeCv/fadeT0: snapshot of the
 // view before a focus switch; perPage: floors in view at once (1 unless the user chose another number; 0: all), pageAt: the project whose page is open, page: its number; leads/leadById: one lead (main Claude session) per session with agents
-// on screen; showLinks: keep the last minute of link lines on screen
+// on screen; idle: employees without a job who have no finished run on screen, as { id: "staff:<id>", idle: true }; figures: staff id -> the id
+// they are on screen as; showLinks: keep the last minute of link lines on screen
 export const st = {
   data: { agents: [] }, byId: {}, picked: null, hover: null, offset: 0, first: true,
   section: null, lounge: store.get("agentOffice.focus") === "@lounge", target: null, hoverRoom: null, hoverT0: 0,
@@ -31,7 +32,7 @@ export const st = {
   focus: store.get("agentOffice.focus") || null,
   perPage: +(store.get("agentOffice.floors") ?? 1) || 0, pageAt: store.get("agentOffice.page") || null, page: 0,
   fadeCv: null, fadeT0: 0,
-  leads: [], leadById: {},
+  leads: [], leadById: {}, idle: [], figures: new Map(),
   showLinks: store.get("agentOffice.links") === "1",
 };
 export const workers = new Map();   // id -> { phase: in|seated|out|gone|fadein|fadeout|report|back, t0, leave, edits, from, to, mixT0, flashT0 }
@@ -62,13 +63,25 @@ export function blend(a, b, k) {
 
 // ---------- who is who: agents and their leads ----------
 // Finished people relax in the lounge while there is a seat: the newest ones, for up to half an hour.
-// People on a real break go first, so a busy lounge sends the ones who finished longest ago home.
+// Employees stay until their next job. People on a real break go first, so a busy lounge sends the ones who finished longest ago home.
 const REST_MS = 30 * 60e3, restIds = new Set();
 export const resting = (a) => a.state === "done" && restIds.has(a.id);
 export function seatFinished(now = Date.now() - st.offset) {
   restIds.clear(); const L = st.office.lounge; if (!L || !L.spots) return;
   const A = st.data.agents, onBreak = [...A, ...st.leads].filter((a) => a.state !== "done" && a.break && a.break.state === "on").length;
-  A.filter((a) => a.state === "done" && !a.fired && now - a.last < REST_MS).sort((a, b) => b.last - a.last).slice(0, Math.max(0, L.spots.length - onBreak)).forEach((a) => restIds.add(a.id));
+  const mine = (a) => st.figures.get(a.staff) === a.id;
+  [...A, ...st.idle].filter((a) => a.state === "done" && !a.fired && (a.staff ? mine(a) : now - a.last < REST_MS)).sort((a, b) => !!b.staff - !!a.staff || b.last - a.last).slice(0, Math.max(0, L.spots.length - onBreak)).forEach((a) => restIds.add(a.id));
+}
+export const isIdle = (id) => typeof id === "string" && id.startsWith("staff:");
+export const freeStaff = () => (st.data.staff || []).filter((s) => !s.working);
+// Everybody on the staff is on screen once: as the run they play now, else as the last one they finished, else just as themselves
+export function castStaff() {
+  const run = new Map(); st.idle = []; st.figures = new Map();
+  for (const a of st.data.agents) if (a.staff && !a.fired) { const b = run.get(a.staff), live = (x) => x.state !== "done"; if (!b || live(a) > live(b) || live(a) === live(b) && a.born > b.born) run.set(a.staff, a); }
+  for (const s of st.data.staff || []) {
+    const a = run.get(s.id) || { id: "staff:" + s.id, idle: true, staff: s.id, name: s.name, look: s.look, dept: s.dept, project: "", state: "done", kind: "think", text: "", task: "", said: "", log: [], files: {}, born: s.createdAt, last: s.lastJobAt || s.createdAt, edits: 0, tools: 0, tokens: 0, errors: 0, canMessage: false };
+    st.figures.set(s.id, a.id); if (a.idle) st.idle.push(a);
+  }
 }
 // Floors opened with "New project": there with nobody on them too
 export const ownFloors = () => (st.data.projects || []).filter((p) => p.own).map((p) => p.project);
