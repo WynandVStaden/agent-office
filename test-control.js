@@ -27,6 +27,8 @@ C.configure({ demo: false, port: 4321, push: () => pushes++, transcripts: { agen
 const cleanup = () => { for (const r of C.hiredRuns()) if (!r.done && r.pid) try { process.kill(r.pid, "SIGKILL"); } catch { /* gone */ } fs.rmSync(HOME, { recursive: true, force: true }); };
 process.on("exit", cleanup);
 const wait = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn()) { if (Date.now() - t0 > ms) throw new Error("timed out"); await new Promise((r) => setTimeout(r, 20)); } };
+// a port nobody uses: other checkouts may run these tests at the same time
+const freePort = () => new Promise((yes) => { const s = require("net").createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => yes(port)); }); });
 
 (async () => {
   // ---- request checks ----
@@ -206,7 +208,7 @@ const wait = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn()) { i
   install("--uninstall"); assert.deepStrictEqual(JSON.parse(fs.readFileSync(dot, "utf8")), before);
 
   // ---- the real server: the key guards the page however it is asked for, and nothing takes it down ----
-  const http = require("http"), PORT = 4486, sub = path.join(HOME, ".claude", "projects", "p", "s", "subagents");
+  const http = require("http"), PORT = await freePort(), sub = path.join(HOME, ".claude", "projects", "p", "s", "subagents");
   fs.mkdirSync(sub, { recursive: true });
   fs.writeFileSync(path.join(sub, "agent-locked.jsonl"), "{}\n", { mode: 0o000 });
   fs.writeFileSync(path.join(sub, "agent-odd.jsonl"), 'null\n7\n{"message":7}\n{"type":"assistant","message":{"content":[null]}}\n{"type":"user","message":{"content":[{"type":"text"}]}}\n');
@@ -214,7 +216,7 @@ const wait = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn()) { i
   const srv = spawn(process.execPath, [path.join(__dirname, "server.js"), "--port", String(PORT)], { env: { ...process.env, HOME }, stdio: ["ignore", "pipe", "pipe"] });
   process.on("exit", () => srv.kill("SIGKILL"));
   let out = ""; srv.stdout.on("data", (d) => (out += d)); srv.stderr.on("data", (d) => (out += d));
-  await wait(() => /agent-office on/.test(out));
+  await wait(() => { assert.strictEqual(srv.exitCode, null, "the server did not start: " + out); return /agent-office on/.test(out); }, 20000);
   const key = fs.readFileSync(path.join(office, "key"), "utf8").trim();
   assert.strictEqual(fs.statSync(path.join(office, "key")).mode & 0o077, 0);
   assert.ok(!out.includes(key), "the key is not printed into a log");

@@ -173,7 +173,9 @@ function fire(id, ctx = {}) {
   const a = ctx.agents && typeof ctx.agents.get === "function" ? ctx.agents.get(id) : null, r = runs.get(id);
   if (!a && !r) return { ok: false, status: 404, error: "no such agent" };
   if ((a && a.fired) || firedInfo(id)) return { ok: true, id, name: String((r && r.name) || (a && a.name) || "agent"), already: true };
-  if ((a && a.done) || (r && r.done)) return { ok: false, status: 409, error: String((a && a.name) || (r && r.name) || "That agent") + " has already left" };
+  // being asked back right now: fired all the same, and launch() stops it as soon as it is up
+  const coming = !!(r && r.launching);
+  if (!coming && ((a && a.done) || (r && r.done))) return { ok: false, status: 409, error: String((a && a.name) || (r && r.name) || "That agent") + " has already left" };
   const name = String((r && r.name) || (a && a.name) || "agent").slice(0, 60), firedAt = Date.now();
   const entry = { firedAt, name };
   if (r) readSession(r);   // fired within its first moments: the id may be in the log already
@@ -185,14 +187,14 @@ function fire(id, ctx = {}) {
     });
   } catch (e) { return { ok: false, status: 500, error: "could not save: " + e.code }; }
   cache = { mtime: -1, map: {} };
-  let killed = false;
-  const child = children.get(id);
-  if (child && r && !r.done) {
-    // the run leads its own process group (detached): stop it and the commands it started
-    try { process.kill(-child.pid, "SIGTERM"); killed = true; } catch { try { killed = child.kill("SIGTERM"); } catch { /* already gone */ } }
-  }
+  const child = children.get(id), killed = !!(child && r && !r.done) && stop(child);
   events.emit("fired", { id, name, firedAt });
   return { ok: true, id, name, firedAt, killed };
+}
+
+// the run leads its own process group (detached): stop it and the commands it started
+function stop(child) {
+  try { process.kill(-child.pid, "SIGTERM"); return true; } catch { try { return child.kill("SIGTERM"); } catch { return false; } }
 }
 
 // ---- hire ----
@@ -279,6 +281,7 @@ function launch(r, prompt, more, ctx) {
       up = true; release();
       Object.assign(r, { pid: child.pid, done: false, exitedAt: 0, code: null, adopted: false, logFrom: from, seen: false });
       runs.set(r.id, r); children.set(r.id, child); saveHired(); sweepLogs();
+      if (firedInfo(r.id)) stop(child);   // fired while it was starting
       timer = setInterval(() => { if (r.seen || r.done) return clearInterval(timer); if (readSession(r)) { saveHired(); events.emit("session", record(r)); changed(); } }, 500);
       if (timer.unref) timer.unref();
       events.emit(r.resumedAt ? "resumed" : "hired", record(r));

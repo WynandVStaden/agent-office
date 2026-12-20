@@ -44,6 +44,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), tick = () => { T.po
 const wait = async (fn, what) => { const t0 = Date.now(); for (;;) { tick(); if (fn()) return; if (Date.now() - t0 > 5000) throw new Error("timed out: " + (what || fn)); await sleep(20); } };
 const hook = (o) => { const h = spawnSync(process.execPath, [path.join(__dirname, "hooks", "office-hook.js"), "--agent-office"], { input: JSON.stringify({ hook_event_name: "PreToolUse", tool_name: "Read", tool_input: {}, ...o }), timeout: 20000 }); return String(h.stdout); };
 const status = async (f, b) => (await f(b)).status;
+// a port nobody uses: other checkouts may run these tests at the same time
+const freePort = () => new Promise((yes) => { const s = require("net").createServer().listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => yes(port)); }); });
 process.on("exit", () => { for (const c of calls()) try { process.kill(c.pid, "SIGKILL"); } catch { /* gone */ } fs.rmSync(HOME, { recursive: true, force: true }); });
 
 (async () => {
@@ -190,9 +192,9 @@ process.on("exit", () => { for (const c of calls()) try { process.kill(c.pid, "S
   fs.writeFileSync(path.join(dir, "messages.json"), "[{},null,7]"); delete require.cache[require.resolve("./office.js")]; assert.deepStrictEqual(require("./office.js").office().messages, []);
 
   // ---- --demo over http: the same checks, every route answers, no file is written ----
-  fs.rmSync(dir, { recursive: true }); const PORT = 4487, srv = spawn(process.execPath, [path.join(__dirname, "server.js"), "--demo", "--port", String(PORT)], { stdio: ["ignore", "pipe", "pipe"] });
+  fs.rmSync(dir, { recursive: true }); const PORT = await freePort(), srv = spawn(process.execPath, [path.join(__dirname, "server.js"), "--demo", "--port", String(PORT)], { stdio: ["ignore", "pipe", "pipe"] });
   process.on("exit", () => srv.kill("SIGKILL")); let out = ""; srv.stdout.on("data", (d) => (out += d)); srv.stderr.on("data", (d) => (out += d));
-  for (const t0 = Date.now(); !/agent-office on/.test(out);) { assert.ok(Date.now() - t0 < 5000, out); await sleep(20); }
+  for (const t0 = Date.now(); !/agent-office on/.test(out);) { assert.ok(Date.now() - t0 < 20000 && srv.exitCode === null, "the server did not start: " + out); await sleep(20); }
   const ask = (p, body, h = {}) => new Promise((yes, fail) => { const q = http.request({ host: "127.0.0.1", port: PORT, path: p, method: body ? "POST" : "GET", headers: h }, (x) => { let t = ""; const end = () => yes({ status: x.statusCode, text: t }); x.on("data", (d) => { t += d; if (p === "/events" && t.endsWith("\n\n")) { end(); q.destroy(); } }); x.on("end", end); }); q.on("error", fail); q.end(body && JSON.stringify(body)); });
   const token = (await ask("/")).text.match(/name="office-token" content="(\w+)"/)[1], head = { "x-office-token": token, origin: "http://localhost:" + PORT, "content-type": "application/json" };
   const data = JSON.parse((await ask("/events")).text.slice(6)), one = data.agents.find((a) => a.state === "working");
