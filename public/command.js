@@ -1,5 +1,5 @@
-// The prompt bar under the office: which project it is for (its lead takes it, or somebody new is hired; the server
-// decides), or one person after "Message" was pressed on them, what to say (typed or spoken), and one line above it
+// The prompt bar under the office: which project it is for (its lead takes it, else somebody free from the break room,
+// and somebody new only when nobody is free; the server decides), or one person after "Message" was pressed on them, what to say (typed or spoken), and one line above it
 // that says what will happen or what happened. Short orders ("give Pixel a break") are read by intent.js,
 // speech by voice.js. The bar never claims more than the server does: "delivered" only when it was.
 import { st, $, el, names, store, clip, isLead, leadOf, projectName, isIdle, freeStaff } from "./state.js";

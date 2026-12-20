@@ -1,4 +1,4 @@
-// Which department an agent works in, and which project. Used by server.js.
+// Which section (department in the code) an agent works in, and which project. Used by transcripts.js, control.js, office.js, staff.js and demo.js.
 "use strict";
 const fs = require("fs"), path = require("path");
 

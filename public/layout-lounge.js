@@ -1,4 +1,4 @@
-// The lounge strip: a lounge room and a play room side by side, with a hall and the door between them.
+// The lounge strip (the break room and the playground on the page): a lounge room and a play room side by side, with a hall and the door between them.
 // Pure, like layout.js (which calls it). All sizes below are 1x art px; loungeLayout() returns CSS px.
 //
 // A room is a few rows of furniture "stations" (a piece, or a group like the table tennis table with

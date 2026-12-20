@@ -39,19 +39,19 @@ node scripts/install-hook.mjs --status    # says what is installed
 node scripts/install-hook.mjs --uninstall # removes it
 ```
 
-The hook runs from this folder, so uninstall it before you move or delete the folder. Claude Code sessions that were already open need a restart to pick it up.
+The hook runs from this folder, so uninstall it before you delete the folder. If you move the folder, run `node scripts/install-hook.mjs` again from the new place: it replaces the old entry instead of adding a second one. Claude Code sessions that were already open need a restart to pick it up. Without the hook the page says so, and `--status` tells you why (for example when `disableAllHooks` is on).
 
 ## Firing and hiring
 
-Right-click a worker and choose Fire, or click them and press Fire in the panel. The worker catches fire, panics, runs out of the office and leaves a pile of ash. The agent itself stops the next time it tries to use a tool. A firing lasts 24 hours.
+Right-click a worker and choose Fire, or click them and press Fire in the panel (or F). The worker catches fire, panics, runs out of the office and leaves a pile of ash. The agent itself stops the next time it tries to use a tool. A firing lasts 24 hours.
 
 Without the hook, a fired worker still leaves the office, but the agent keeps working in Claude Code. The exception is an agent you hired since the server last started: that one is stopped directly.
 
-Hire adds a new agent: pick a project, a section and a task. It runs `claude -p` in that project's folder in auto mode, so it can edit files and run commands there without asking. At most 6 hires run at once. A hired run keeps going if the server stops; its output is in `~/.agent-office/runs/`, where files older than a week are deleted.
+"New task" (or H) gives somebody a job: pick a project, a section and the task. Unless you choose a person, somebody free from the break room takes it, and somebody new is hired only when nobody is free (see Staff). It runs `claude -p` in that project's folder in auto mode, so it can edit files and run commands there without asking. At most 6 hired runs work at once. A hired run keeps going if the server stops; its output is in `~/.agent-office/runs/`, where files older than a week are deleted.
 
 ## Staff
 
-Everybody you hire stays on the staff: a name, a look, what they are good at, and notes about how you like things done. Between jobs they sit in the break room, which all projects share; nothing runs there and no tokens are used. A new task goes to somebody who is free: first somebody from the right section, then somebody who knows the project, then whoever has rested longest. Somebody new is hired only when nobody is free, so the staff does not pile up. Under "New task" you can also pick a person, or ask for somebody new.
+Everybody you hire stays on the staff: a name, a look, what they are good at, and notes about how you like things done. Between jobs they sit in the break room, which all projects share; nothing runs there and no tokens are used. A new task goes to somebody who is free: first somebody from the right section, then somebody who knows the project, then whoever has rested longest. Somebody new is hired only when nobody is free, so the staff does not pile up; the staff holds 24 people at most. Under "New task" you can also pick a person, or ask for somebody new.
 
 Every job is a fresh run that starts with the person's profile, so they bring their notes, not everything they read before. Firing somebody takes them off the staff. Press "Staff" to see everybody, change them or give one a job. After a job they may suggest a note, which is only kept if you accept it.
 
@@ -63,7 +63,7 @@ You see one floor at a time. The dropdown next to the name of the office lists y
 
 ## New projects
 
-"New project", in the floor dropdown, opens a new floor. Type a name and the folder it goes in: the office makes a folder with that name, or uses the one that is already there, and then asks what the first agent should do. The floor stays when nobody is on it. The bin next to a floor in the dropdown deletes it from the office; the folder and its files stay. That works once nobody is working there, and the floor comes back by itself when an agent works in that folder again. Folders have to be inside your home folder. The list is kept in `~/.agent-office/projects.json`.
+"New project", in the floor dropdown, opens a new floor. Type a name and the folder it goes in: the office makes a folder with that name, or uses the one that is already there, and then asks what the first agent should do. The floor stays when nobody is on it. The bin next to a floor in the dropdown, or "Delete floor" in that floor's panel, deletes it from the office; the folder and its files stay. That works once nobody is working there, and the floor comes back by itself when an agent works in that folder again. Folders have to be inside your home folder. The list is kept in `~/.agent-office/projects.json`.
 
 ## Sections
 
@@ -103,7 +103,7 @@ Agents in a workflow can use a label like `Ada: Fixes the parser` instead. Other
 
 ## Your data
 
-Claude Code already writes a transcript of every subagent to your computer. This reads those files and never changes them. The only things it writes are in `~/.agent-office` (the key, who you fired or sent on a break, your messages, your sections, your staff, and the runs you hired). The server only answers on your own machine and sends nothing anywhere itself. Speak uses your browser's speech recognition, which may send sound to the browser maker. An agent you hire is a normal Claude Code run and talks to Claude as usual. The page does show file names, commands and snippets of what agents say, so use `--private` before you share your screen.
+Claude Code already writes a transcript of every subagent to your computer. This reads those files and never changes them. The only things it writes are in `~/.agent-office` (the key, who you fired or sent on a break, your messages, your sections, your floors, your staff, and the runs you hired), plus the one hook entry in `~/.claude/settings.json` if you install it. The server only answers on your own machine and sends nothing anywhere itself. Speak uses your browser's speech recognition, which may send sound to the browser maker. An agent you hire is a normal Claude Code run and talks to Claude as usual. The page does show file names, commands and snippets of what agents say, so use `--private` before you share your screen.
 
 The transcript format is not documented and may change between Claude Code versions. If workers stop appearing after an update, please open an issue.
 

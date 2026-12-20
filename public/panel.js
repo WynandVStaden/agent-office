@@ -1,5 +1,5 @@
 // The side panel. One view at a time: the overview (floors), a floor (its sections), a section (people,
-// finished tasks, updates), a person, a lead, the lounge, or the form for an own section. This file is
+// finished tasks, updates), a person, a lead, the break room ("lounge" in the code), or the form for an own section. This file is
 // also the only place that changes what is picked (st.picked, st.section, st.lounge, st.target); it then
 // fires "office:pick" on window.
 // Views return plain descriptions that patch() applies in place. While the mouse is in the panel lists

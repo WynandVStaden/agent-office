@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 // Claude Code PreToolUse hook for "firing" an agent from the Agent Office page.
+// The older, firing-only hook: scripts/install-hook.mjs now installs office-hook.js (which also does this) and
+// replaces an entry for this file. It stays for settings that still point here.
 //
 // Reads the hook JSON from stdin. If the agent (agent_id, or the id derived from the agent's
 // transcript path, or the session id of a hired run) is listed in ~/.agent-office/fired.json and
