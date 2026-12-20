@@ -178,6 +178,12 @@ const wait = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn()) { i
   const ids = JSON.parse(fs.readFileSync(path.join(office, "hired.json"), "utf8")).map((x) => x.id);
   assert.ok(ids.includes("hired-other") && ids.includes("hired-mine") && ids.length === 4, String(ids));
   for (const x of C2.hiredRuns()) if (!x.done && x.pid !== process.pid) process.kill(x.pid, "SIGKILL");
+  // a session id that would pass for an option is never put after --resume
+  fs.writeFileSync(path.join(office, "hired.json"), JSON.stringify([{ ...rec("hired-dash", now), sessionId: "--dangerously-skip-permissions", done: true, exitedAt: now, log: path.join(runsD, "hired-dash.jsonl") }]));
+  fs.rmSync(ARGS, { force: true }); delete require.cache[require.resolve("./control.js")];
+  const C3 = require("./control.js"), dash = C3.hiredRuns().find((x) => x.id === "hired-dash");
+  assert.ok(dash && dash.sessionId === "" && !dash.canResume, JSON.stringify(dash));
+  assert.strictEqual((await C3.resume("hired-dash", "go on")).status, 409); assert.ok(!fs.existsSync(ARGS), "nothing was started");
 
   // ---- the hook: denies only who was fired, and never fails or hangs ----
   const hook = (input, fired) => {
@@ -219,7 +225,7 @@ const wait = async (fn, ms = 4000) => { const t0 = Date.now(); while (!fn()) { i
   assert.strictEqual(fs.statSync(path.join(office, "key")).mode & 0o077, 0);
   assert.ok(!out.includes(key), "the key is not printed into a log");
   const ask = (p, headers = {}, method = "GET") => new Promise((ok2, no) => http.request({ host: "127.0.0.1", port: PORT, path: p, method, headers }, (x) => { let t = ""; x.on("data", (d) => (t += d)); x.on("end", () => ok2({ status: x.statusCode, text: t, cookie: x.headers["set-cookie"] })); }).on("error", no).end());
-  for (const p of ["/", "/index.html", "/.//index.html", "/.///index.html", "/x/..//index.html", "/events"]) { const x = await ask(p); assert.strictEqual(x.status, 401, p); assert.ok(!x.text.includes(key), p); }
+  for (const p of ["/", "/index.html", "/Index.html", "/.//index.html", "/.///index.html", "/x/..//index.html", "/events"]) { const x = await ask(p); assert.strictEqual(x.status, 401, p); assert.ok(!x.text.includes(key), p); }
   assert.strictEqual((await ask("//")).status, 400);
   assert.strictEqual((await ask("/?key=nope")).status, 403);
   assert.strictEqual((await ask("/", { host: "evil.com:" + PORT })).status, 403);
