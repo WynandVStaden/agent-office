@@ -5,7 +5,8 @@
 // Intents, each with a `label` for its button:
 //   { do:"message", to, text }            to = the receiver for /api/message, or { kind:"everyone", project|null }
 //   { do:"break", on, who, minutes? }     who = the same shapes
-//   { do:"hire", project, dept, text, name? }
+//   { do:"hire", project, dept, text, name?, count?, asked? }   count: 2 or more people for the same place ("hire 5 testers"),
+//                                         at most TEAM; asked: the number said when it was more than that
 //   { do:"fire", id }                     only ever opens the question
 //   { do:"music", on }
 const WORDS = { one: 1, two: 2, three: 3, five: 5, ten: 10, fifteen: 15, twenty: 20, thirty: 30, forty: 40, sixty: 60 };
@@ -15,7 +16,8 @@ const ALIAS = {
   security: "security", review: "review reviewers reviewer|code review|code reviewer", docs: "docs doc documentation writing writers writer|docs and writing",
   ops: "ops devops build release|build and release", general: "general",
 };
-const MAX = 4;
+const MAX = 4, TEAM = 6;          // TEAM: the server runs at most 6 hires at once (control.js MAX_HIRED)
+const COUNT = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, couple: 2, few: 3 };
 const norm = (s) => String(s).toLowerCase().replace(/['’]s\b/g, "").replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 const uniq = (list, key) => [...new Map(list.map((x) => [key(x), x])).values()];
@@ -75,7 +77,8 @@ function messageTo(rest, ctx, exact) {
   }
   return [];
 }
-const hire = (project, dept, label, text, name) => ({ do: "hire", project, dept, text, ...(name ? { name } : {}), label: `Hire ${name || "someone"} for ${label}, ${project}` });
+const hire = (project, dept, label, text, name, count) => ({ do: "hire", project, dept, text, ...(count > 1 ? { count } : name ? { name } : {}),
+  label: `Hire ${count > 1 ? count + " people" : name || "someone"} for ${label}, ${project}` });
 
 function minutesIn(s) {
   if (/\bhalf an hour\b/.test(s)) return 30; if (/\ban hour\b/.test(s)) return 60; if (/\bquarter of an hour\b/.test(s)) return 15;
@@ -86,7 +89,8 @@ const SPAN = "(?:\\s+(?:for|of)\\s+(?:an?|half|\\d+|[a-z]+)\\b[a-z -]*)?", BREAK
 const ON = [`(?:give|let)\\s+(.+?)\\s+(?:(?:take|have)\\s+)?${BREAK}${SPAN}`, `(?:send|put)\\s+(.+?)\\s+(?:on\\s+${BREAK}|to\\s+the\\s+lounge)${SPAN}`, `(.+?)[, ]\\s*(?:(?:can|should|may)\\s+)?(?:take|have)\\s+${BREAK}${SPAN}`, `pause\\s+(.+?)${SPAN}`];
 const OFF = ["(?:get|send|call|bring)\\s+(.+?)\\s+back(?:\\s+(?:to\\s+work|from\\s+(?:the\\s+|their\\s+|a\\s+)?(?:break|lounge)))?", "(.+?)[, ]\\s*(?:go\\s+|get\\s+)?back\\s+to\\s+work", "(?:end|stop)\\s+(.+?)(?:['’]s)?\\s+break", "(?:resume|unpause)\\s+(.+?)"];
 const find = (list, s) => { for (const r of list) { const m = s.match(new RegExp(`^${r}$`, "i")); if (m) return m; } return null; };
-const AGENT = "(?:agent|someone|somebody|person|worker|helper|colleague|teammate)";
+const AGENT = "(?:agent|someone|somebody|person|worker|helper|colleague|teammate|people|persons|agents|workers|helpers|colleagues|teammates)";
+const HOW_MANY = `(?:\\d+|${Object.keys(COUNT).join("|")})`;
 
 export function parseIntent(text, ctx) {
   const c = { people: [], depts: [], projects: [], here: null, target: null, ...ctx };
@@ -97,7 +101,7 @@ export function parseIntent(text, ctx) {
 
   if (s.length < 200 && (m = order(s, c)).length) return m;                // the rest can be long
 
-  if ((m = raw.match(new RegExp(`^(?:hire|(?:start|get|bring in|add|find)(?=(?:\\s+me)?(?:\\s+(?:an?|another|new))*\\s+(?:[a-z]+\\s+)?${AGENT}\\b))\\s+(?:me\\s+)?(.*)$`, "is")))) { const h = hiring(m[1], c); if (h.length) return h; }
+  if ((m = raw.match(new RegExp(`^(?:hire|(?:start|get|bring in|add|find)(?=(?:\\s+me)?(?:\\s+(?:an?|another|new|more|${HOW_MANY}))*\\s+(?:[a-z]+\\s+)?${AGENT}\\b))\\s+(?:me\\s+)?(.*)$`, "is")))) { const h = hiring(m[1], c); if (h.length) return h; }
 
   if ((m = raw.match(/^(?:ask|tell|message|remind)\s+(.+)$/is))) return messageTo(m[1], c);
   if ((m = raw.match(/^(?:hey|hi|hello)[, ]+(.+)$/is))) return messageTo(m[1], c, true);
@@ -128,7 +132,10 @@ function order(s, c) {
 // "someone for docs in todo-app to write the readme", "a tester called Nova to ..."
 function hiring(rest, c) {
   const at = rest.search(/(?:^|\s)to\s|:\s/), head = " " + (at < 0 ? rest : rest.slice(0, at)).replace(/[.!?\s]+$/, "") + " ", text = at < 0 ? "" : cap(rest.slice(at).replace(/^(\s*to\s+|:\s*)/i, "").trim());
-  const name = (head.match(/\s(?:called|named)\s+([\w-]{1,24})/i) || [])[1], q = " " + norm(head.replace(/\s(?:called|named)\s+[\w-]+/i, "")) + " ";
+  const name = (head.match(/\s(?:called|named)\s+([\w-]{1,24})/i) || [])[1];
+  // "5 people", "three more testers", "a couple of agents": how many (one unless it says more)
+  const many = head.match(new RegExp(`^ (?:a )?(${HOW_MANY})(?: of)?(?: (?:more|new|extra))? `, "i")), n = many ? +many[1] || COUNT[many[1].toLowerCase()] : 1;
+  const q = " " + norm((many ? " " + head.slice(many[0].length) : head).replace(/\s(?:called|named)\s+[\w-]+/i, "")) + " ";
   const floor = c.projects.filter((p) => q.includes(` ${norm(p)} `)).sort((a, b) => b.length - a.length)[0] || c.here;
   const said = floor ? q.replace(` ${norm(floor)} `, " ") : q;
   const hit = c.depts.map((d) => ({ d, n: Math.max(0, ...[norm(d.label), ...(d.id === "general" ? [] : aliases(d.id))].filter((w) => said.includes(` ${w} `)).map((w) => w.length)) })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0];
@@ -136,5 +143,6 @@ function hiring(rest, c) {
   if (!hit && !new RegExp(`\\s${AGENT}\\s|^ (?:an?|another|new|one)? ?(?:new one|one)? ?(?:in|on)? ?(?:the )?$`, "i").test(said)) return [];
   const d = hit ? hit.d : c.depts.find((x) => x.id === "general") || { id: "general", label: "General", project: null };
   const floors = d.project ? [d.project] : floor ? [floor] : c.projects;
-  return floors.slice(0, MAX).map((p) => hire(p, d.id, d.label, text, name && cap(name)));
+  const count = Math.min(TEAM, Math.max(1, n || 1)), over = n > TEAM ? { asked: n, label: ` (${TEAM} at most at once)` } : null;
+  return floors.slice(0, MAX).map((p) => { const o = hire(p, d.id, d.label, text, name && cap(name), count); return over ? { ...o, asked: over.asked, label: o.label + over.label } : o; });
 }

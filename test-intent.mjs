@@ -52,6 +52,16 @@ is("hire someone for docs in weather-api to write the readme", [hire("weather-ap
 is("hire a tester called nova to try the form", [hire("todo-app", "qa", "Try the form", "Nova")]);
 is("start a new agent to tidy up", [hire("todo-app", "general", "Tidy up"), hire("weather-api", "general", "Tidy up")], ctx);
 is("hire someone for docs", [hire("todo-app", "docs", "")]);
+// several at once: "hire 5 people" is five people, not one person told to hire five
+const team = (project, dept, text, count, asked) => ({ ...hire(project, dept, text), count, ...(asked ? { asked } : {}) });
+is("hire 5 people", [team("todo-app", "general", "", 5)]);
+is("hire 5 people to write tests", [team("todo-app", "general", "Write tests", 5)]);
+is("hire three testers to check the login", [team("todo-app", "qa", "Check the login", 3)]);
+is("get me 2 more agents for docs", [team("todo-app", "docs", "", 2)]);
+is("start 3 new agents to tidy up", [team("todo-app", "general", "Tidy up", 3)]);
+is("hire a couple of agents", [team("todo-app", "general", "", 2)]);
+is("hire 12 people", [team("todo-app", "general", "", 6, 12)]);
+is("hire 1 person to fix it", [hire("todo-app", "general", "Fix it")]);
 is("get me another agent for the mobile app to fix it", [hire("todo-app", "c-mob", "Fix it")], ctx);
 // fire and music
 is("fire Pixel", [{ do: "fire", id: "pixel-t" }]);
@@ -59,7 +69,7 @@ is("let Echo go", [{ do: "fire", id: "echo-t" }]);
 is("fire Pixal", []); is("fire the QA team", []); is("fire the lead", []); is("fire everyone", []);   // never a guess, never a crowd
 is("play music", [{ do: "music", on: true }]); is("turn the music off", [{ do: "music", on: false }]); is("stop the music please", [{ do: "music", on: false }]);
 // plain text stays text
-for (const t of ["", "fix the login bug", "Patch the server", "fire up the server", "tell the user what went wrong", "ask for a name in the form", "add a new button to the page", "get the tests to pass", "start the server", "hire purchase page is broken", "note: use blue", "play a sound when music starts", "call the API back to back", "give the button a break line", "let the user go back to the list", "stop it", "tell Pixel"]) is(t, []);
+for (const t of ["", "fix the login bug", "Patch the server", "fire up the server", "tell the user what went wrong", "ask for a name in the form", "add a new button to the page", "get the tests to pass", "start the server", "hire purchase page is broken", "hire 2fa page fix", "hire 10 minutes of music", "note: use blue", "play a sound when music starts", "call the API back to back", "give the button a break line", "let the user go back to the list", "stop it", "tell Pixel"]) is(t, []);
 assert.equal(parseIntent("give Pixel a break", todo)[0].label, "Give Pixel a break");
 assert.equal(parseIntent("ask QA to look", ctx)[1].label, "Send to QA & Testing in weather-api");
 assert.equal(parseIntent("everyone back to work", ctx)[0].label, "Call everyone on all floors back to work");

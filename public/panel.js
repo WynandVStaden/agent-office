@@ -36,9 +36,10 @@ const labelOf = (a) => customs().find((s) => s.id === a.dept)?.label || dept(a).
 const inSection = (s) => (a) => projectName(a) === s.project && a.dept === s.dept;
 const sameSection = (a, b) => !!a && !!b && a.project === b.project && a.dept === b.dept;
 
+let statText = null;
 export function stats() {
-  const A = st.data.agents;
-  $("stat").replaceChildren(...parts(A).map((t) => el("span", t)));
+  const A = st.data.agents, P = parts(A);
+  if (P.join("|") !== statText) { statText = P.join("|"); $("stat").replaceChildren(...P.map((t) => el("span", t))); }     // every update, mostly the same: no new nodes then
   $("empty").hidden = A.length > 0 || ownFloors().length > 0;
 }
 
@@ -413,4 +414,4 @@ aside.addEventListener("pointerleave", () => { hold = false; still(false); side(
 aside.addEventListener("keydown", (e) => {               // typing in a field: Escape still closes the form or question
   if (e.key === "Escape" && (form || ask)) { e.preventDefault(); e.stopPropagation(); back(true); }
 });
-setInterval(() => side(), 5000);               // keeps the "how long ago" times fresh
+setInterval(() => { if (!document.hidden) side(); }, 5000);               // keeps the "how long ago" times fresh; nobody reads them in a hidden tab

@@ -148,11 +148,11 @@
     <div class="plan" id="plan"><canvas id="c" role="img" aria-label="Office floor plan: one desk per agent, grouped into sections, one floor per project"></canvas></div>
     <div class="bar" id="bar"><h1>Agent Office</h1><button id="floorBtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-controls="floorBox"><span>Floors</span></button><span id="stat">connecting</span>
       <div class="tools"><button id="loungeBtn" type="button" aria-pressed="false" title="Where free employees are, for every project (L)">Break room</button><button id="addSection" type="button" title="A room of your own, on one floor or all of them">Add section</button><button id="staffBtn" type="button" title="Everybody you hired: their look, their notes and their next job">Staff</button><button id="hireBtn" type="button" title="Somebody from the break room does it, or somebody new when nobody is free (H)">New task</button><button id="viewBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="ctxMenu">View</button></div></div>
-    <div class="empty" id="empty" hidden><p>The office is empty.<br>Press New project to open a floor, or start some agents in Claude Code and they walk in here.</p></div>
+    <div class="empty" id="empty" hidden><p>The office is empty.<br>Press New project in the side panel to open a floor, or start some agents in Claude Code and they walk in here.</p></div>
     <div class="empty" id="offline" role="alert" hidden><p></p></div>
-    <div class="key" id="key" aria-label="Legend"></div>
+    <div class="key" id="key" role="region" aria-label="What the colours mean"></div>
   </div>
-  <aside>
+  <aside aria-label="Details">
     <div class="who" id="who"></div>
     <ul id="feed" aria-label="Latest"></ul>
   </aside>
@@ -163,8 +163,9 @@
       <p class="note" id="hireNote">Starts a real Claude Code run in that project's folder. It works on its own, in auto permission mode.</p>
       <label>Floor (project)<select id="hireProject" required></select></label>
       <label>Section<select id="hireDept" required></select></label>
-      <label>Task<textarea id="hireTask" maxlength="2000" required placeholder="What should be done?"></textarea><span class="count" id="hireCount">0 / 2000</span></label>
+      <label>Task<textarea id="hireTask" maxlength="2000" required placeholder="What should be done?" aria-describedby="hireCount"></textarea><span class="count" id="hireCount">0 / 2000</span></label>
       <label>Who<select id="hireWho"></select></label>
+      <label id="hireManyRow">How many <small>(1 to 6. With more than one, each gets the task, or one line each when there is a line per person)</small><input id="hireMany" type="number" min="1" max="6" step="1" value="1" inputmode="numeric"></label>
       <label id="hireNameRow">Their name <small>(optional: letters, digits, spaces, dashes; up to 24)</small><input id="hireName" maxlength="24" autocomplete="off" spellcheck="false"></label>
       <p class="err" id="hireErr" role="alert"></p>
       <div class="row"><button type="button" id="hireCancel">Cancel</button><button type="submit" class="go" id="hireGo">Start</button></div>
