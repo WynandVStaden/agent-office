@@ -1,5 +1,5 @@
 // The Staff dialog: people you keep. A list, a profile with a dress-up preview, and "Give a job".
-// An employee is only a saved profile (st.data.staff, see .agents/STAFF.md); a job is a fresh hired run.
+// An employee is only a saved profile (st.data.staff, kept by staff.js on the server); a job is a fresh hired run.
 // The choices come from the character art itself, and the preview is drawn by the office's own drawPose.
 import { st, el, still, clip, clock, projectName } from "./state.js";
 import { DEPTS, DEPT_ORDER } from "./kinds.js";

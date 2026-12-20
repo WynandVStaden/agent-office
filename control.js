@@ -1,7 +1,8 @@
 // Fire and hire: what the page's Fire and Hire buttons ask the server to do.
-// Fire: add the agent to ~/.agent-office/fired.json (the PreToolUse hook in hooks/fire-hook.js
-// reads it and stops the agent at its next tool call) and SIGTERM it if this server started it.
-// Hire: start `claude -p` in a project's folder and track the run so transcripts.js can show it.
+// Fire: add the agent to ~/.agent-office/fired.json (the PreToolUse hook in hooks/office-hook.js, or the older
+// hooks/fire-hook.js, reads it and stops the agent at its next tool call) and SIGTERM it if this server started it.
+// Hire: start `claude -p` in a project's folder and track the run so transcripts.js can show it. The route goes
+// through staff.js first (hireRoute), so somebody free from the break room plays the run before anybody new is hired.
 // Resume: a finished run goes on with a message (`claude -p --resume`), same id, same log.
 // server.js checks the token, Origin and JSON before calling fire()/hire() (checkRequest is the same check).
 "use strict";

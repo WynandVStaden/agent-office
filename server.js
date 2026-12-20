@@ -4,8 +4,9 @@
 // only listens on this computer. No dependencies.
 // This file: startup flags, the http server, static files and the /events stream. The transcript
 // reading lives in transcripts.js, the interaction links in links.js, the --demo office in demo.js,
-// firing and hiring in control.js, messages, breaks and sections in office.js. The
-// only writes are the POST /api/... routes below, which need the page's token, a local Origin and a
+// firing and hiring in control.js, the permanent staff in staff.js, messages, breaks, sections and floors
+// in office.js. The hook that carries messages, breaks and firing into Claude is hooks/office-hook.js,
+// installed by scripts/install-hook.mjs. The only writes are the POST /api/... routes below, which need the page's token, a local Origin and a
 // JSON body.
 "use strict";
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");

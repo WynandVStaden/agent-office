@@ -75,7 +75,7 @@ function nameFor(id) {
 }
 const GIVEN = /^[A-Z][a-z'\u00c0-\u024f-]{1,19}$/;      // "Moss: tidies styles" is a name; "build: ..." and "Write the docs" are work
 function titleOf(text, meta) {
-  // "Agent: Name | what it does" as the prompt's first line names the bubble
+  // "Agent: Name | what it does" as the prompt's first line names the worker
   // (a workflow's agent label reads "Name: what it does", which works too)
   const m = String(text || "").match(/^\s*Agent:\s*([^|\n]{1,40})\|\s*([^\n]{1,160})/m) || String(meta.label || meta.description || "").match(/^([^:\n]{1,20}):\s*(.{1,160})/);
   if (m) return { name: m[1].trim(), task: m[2].trim(), sure: m.input === String(text || "") };

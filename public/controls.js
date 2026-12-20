@@ -1,5 +1,6 @@
-// Top-bar buttons and input: floor focus and the lounge, the View menu (links, text size, legend), pointer
-// hover and clicks on the canvas, keyboard shortcuts, the right-click menus, toasts and the hire dialog.
+// Top-bar buttons and input: floor focus and the break room ("lounge" in the code), the View menu (links, text size,
+// legend), pointer hover and clicks on the canvas, keyboard shortcuts, the right-click menus, toasts and the New task
+// dialog. The floor dropdown itself is floors.js.
 import { KIND, DEPTS, DEPT_ORDER, STATE_COLOR } from "./kinds.js";
 import * as S from "./sprites.js";
 import { st, $, cv, still, store, workers, clock, el, isLead, leadIn, projectName, ownFloors, isIdle, freeStaff } from "./state.js";

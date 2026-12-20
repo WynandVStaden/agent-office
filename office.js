@@ -1,10 +1,14 @@
-// Messages, breaks and custom sections: what the page's command bar, "Take a break"
-// and "New section" ask the server to do. Everything is a small file in ~/.agent-office that
-// hooks/office-hook.js reads inside the running agents (the list is in .agents/DESIGN.md):
+// Messages, breaks, custom sections and floors: what the page's command bar, "Break", "Add section",
+// "New project" and "Delete floor" ask the server to do. Everything is a small file in ~/.agent-office; the first
+// two are read by hooks/office-hook.js inside the running agents:
 //   message  inbox/<key>/<id>.json, taken by the hook at the agent's next tool call; delivered/<id>.json
 //            says so. A finished hired run is started again with the message instead (control.js resume).
 //   break    breaks.json; the hook holds the agent's calls and touches onbreak/<key> while it does.
 // <key> is the bare id of a subagent, the session id of a lead or a hired run.
+//   section  sections.json, the user's own rooms.
+//   project  projects.json, the floors the user opened (a folder inside the home folder); closed.json, the deleted
+//            ones, which come back when an agent works in that folder again.
+// A message for a project with no lead at work goes to C.hire, so staff.js gives it to somebody free first.
 // The routes return { status, body }. poll() runs twice a second and is cheap when nothing waits.
 "use strict";
 const fs = require("fs"), path = require("path"), os = require("os"), crypto = require("crypto");

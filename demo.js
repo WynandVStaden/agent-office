@@ -1,9 +1,9 @@
-// --demo: two made-up projects and a lounge, all simulated: no transcripts are read,
+// --demo: two made-up projects and the break room, all simulated: no transcripts are read,
 // nothing is spawned and no file is written. Every 20-40 seconds someone hands in their work and
 // walks out, and a few seconds later someone new walks in. Now and then someone takes a break.
 // demo(push, { crowd }): fills the agents and leads maps of transcripts.js and calls push() after
 // each change. crowd N (or --crowd N on the command line) starts N agents across 3 projects instead.
-// fire(id), hire, message, break and section (body) answer the page's buttons with the same
+// fire(id), hire, message, break, section and project (body) answer the page's buttons with the same
 // replies as the real routes. A break minute lasts 6 seconds here.
 "use strict";
 const { classify, isDept, setSections, getSections, cleanSection } = require("./roles.js");
