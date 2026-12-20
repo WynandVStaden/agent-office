@@ -135,6 +135,13 @@ const finish = async (id, say) => { await ready(id); fs.writeFileSync(SAY, say);
     const newest = many[1].body.staff; const c = good(await ask()); assert.ok(many.some((r) => r.body.staff === c.staff), "their own section comes first"); await over(c.id);
     const byName = good(await ask({ name: one(newest).name.toUpperCase() })); assert.strictEqual(byName.staff, newest); await over(byName.id);
     const extra = good(await ask({ fresh: true, name: "Zed" })); assert.strictEqual(extra.staff, "s-zed"); assert.strictEqual(extra.fresh, true); await over(extra.id);
+    // at the limit of runs: refused, nobody joins, and whoever was picked stays free
+    const crew = []; for (let i = 0; i < C.MAX_HIRED; i++) crew.push(good(await ask(), "crew " + i).id);
+    const M = S.list().length, spare = good(S.api({ op: "add", name: "Spare", dept: "qa" })).id;
+    bad(await ask(), 429); bad(await ask({ fresh: true }), 429); bad(await S.hireFor(spare, job), 429, /at most/);
+    assert.strictEqual(S.list().length, M + 1, "nobody new stays on"); assert.strictEqual(one(spare).working, null); assert.ok(!disk().find((e) => e.id === spare).claim, "the claim is let go");
+    await over(crew[0]); const back = good(await ask()); assert.strictEqual(back.fresh, false, "a slot again: somebody free takes it"); await over(back.id);
+    for (const id of crew.slice(1)) await over(id);
     for (const e of S.list()) if (!["s-maya", bo].includes(e.id)) good(S.api({ op: "remove", id: e.id }));
     put0((l) => { for (const e of l) if (e.id === "s-maya") e.jobs = 1; });
   }

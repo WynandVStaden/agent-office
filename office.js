@@ -101,14 +101,15 @@ const says = (text) => "Message from the user, sent from their Agent Office page
 async function flush(id) {
   const mine = waiting(id).filter(take); if (!mine.length) return null;
   for (const m of mine) m.held = true;
-  const out = await C.resume(id, says(mine.map((m) => m.text).join("\n\n")), C.hireCtx());
+  const out = await C.resume(id, says(mine.map((m) => m.text).join("\n\n")), C.hireCtx()), fired = out.ok && C.firedInfo(id);   // fired while it was starting: stopped at once
   for (const m of mine) {
     delete m.held;
-    if (out.ok) settle(m, "resumed");
+    if (fired) settle(m, "failed", m.toName + " was fired");
+    else if (out.ok) settle(m, "resumed");
     else if (out.busy || out.status === 429) { const w = who(id); attempt(() => put(m, w ? w.key : m.key)); }   // back in the queue
     else settle(m, "failed", out.error);
   }
-  if (out.ok) {
+  if (out.ok && !fired) {
     const a = T().agents && T().agents.get(id), now = Date.now();
     if (a) Object.assign(a, { exited: false, done: false, doneAt: 0, resumedAt: now, last: now, kind: "think", text: "reading your message" });
   }
@@ -142,7 +143,7 @@ async function message(body) {
     if (w.left && !C.hasRoom()) return no(429, `at most ${C.MAX_HIRED} hires at once, so ${w.name} cannot come back yet`);
     if (waiting(w.id).length >= MAX_WAITING) return no(429, w.name + " has enough unread messages");
     const m = add(w, { kind: to.kind, id: to.id }, text);
-    if (w.left) { await flush(w.id); if (m.state === "failed") return no(500, m.note); }
+    if (w.left) { await flush(w.id); if (m.state === "failed") return no(C.firedInfo(w.id) ? 409 : 500, m.note); }
     return sent([m]);
   }
   if (to.kind === "project") {                                        // only a project was picked: its lead takes it, or somebody new

@@ -295,7 +295,7 @@ function pollHired() {
     if (f && readTail(f, a, feed, (x) => { x.project = h.cwd ? a.project : h.project || projectOf(x.cwd, ""); x.dept = h.dept || x.dept; x.deptBy = "fixed"; classify(x); })) changed = true;
     a.canResume = !!h.canResume; a.resumedAt = +h.resumedAt || a.resumedAt || 0;
     const over = !!h.done || h.running === false;
-    if (!over && a.exited) { Object.assign(a, { exited: false, done: false, doneAt: 0, kind: "think", text: "reading your message", last: Date.now() }); changed = true; }   // restarted with a message
+    if (!over && a.exited && !a.fired) { Object.assign(a, { exited: false, done: false, doneAt: 0, kind: "think", text: "reading your message", last: Date.now() }); changed = true; }   // restarted with a message
     if (over && !a.exited) { a.exited = true; a.done = true; a.doneAt = +h.exitedAt || Date.now(); a.last = Math.max(a.last, a.doneAt); changed = true; }
   }
   return changed;

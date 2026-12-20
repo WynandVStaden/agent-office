@@ -161,6 +161,10 @@ assert.deepStrictEqual(priv.map((x) => [x.project, x.dept]), [["Project 1", "doc
   assert.strictEqual(view(false).agents[0].state, "done");
   fs.appendFileSync(path.join(dir, "s-123.jsonl"), JSON.stringify({ type: "assistant", timestamp: at(0), message: { id: "h2", content: [{ type: "tool_use", id: "x2", name: "Read", input: { file_path: "a.js" } }] } }) + "\n");
   pollHired(); assert.strictEqual(view(false).agents[0].state, "done");
+  // fired while it was being started again: up for a moment until it is stopped, and never back at work
+  Object.assign(run, { done: false, resumedAt: now + 500 }); pollHired();
+  assert.strictEqual(view(false).agents[0].state, "done"); assert.strictEqual(view(false).agents[0].canMessage, false);
+  run.done = true; pollHired();
   // started again with a message: at work again, and the old run's last line does not end it
   Object.assign(run, { done: false, resumedAt: now + 1000 }); agents.get("hired-k1").fired = false; pollHired();
   const tell = (t, stop_reason) => feed(agents.get("hired-k1"), { type: "assistant", timestamp: new Date(t).toISOString(), message: { id: "r" + t, stop_reason, content: [{ type: "text", text: "Bye." }] } });
