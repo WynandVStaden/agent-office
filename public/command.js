@@ -54,7 +54,7 @@ const known = new Map();          // id -> name, for somebody who has left since
 function describe(t) {            // -> { name, place }
   if (!t) return { name: "Choose a project", place: "" };
   if (t.kind === "project") return { name: t.project, place: leadAt(t.project) ? "The lead takes it" : somebody() + " takes it" };
-  if (t.kind === "new") return { name: t.name || somebody(), place: `${label(t.dept)}, ${t.project}` };
+  if (t.kind === "new") return { name: t.count > 1 ? `${t.count} people` : t.name || somebody(), place: `${label(t.dept)}, ${t.project}` };
   if (t.kind === "everyone") return { name: "Everyone", place: t.project || "all floors" };
   if (t.kind === "section") { const n = team(t.project, t.dept).length; return { name: label(t.dept), place: `${t.project}, ${n ? n + (n === 1 ? " person" : " people") : "nobody there"}` }; }
   const a = someone(t.id); if (!a) return { name: known.get(t.id) || "Someone", place: "has left" };
@@ -90,7 +90,7 @@ function understand() {
   if (id) gone = away.get(id);
 }
 const textFor = () => (order() && order().text) || box.value.trim();
-const aim = () => { const o = order(); return o && o.do === "message" ? o.to : o && o.do === "hire" ? { kind: "new", project: o.project, dept: o.dept } : target(); };
+const aim = () => { const o = order(); return o && o.do === "message" ? o.to : o && o.do === "hire" ? { kind: "new", project: o.project, dept: o.dept, ...(o.count > 1 ? { count: o.count } : {}) } : target(); };
 function say(text, bad, acts = []) { note = { text, bad, acts }; render(); }
 function clear() { box.value = ""; orders = []; gone = null; note = null; heard = false; grow(); }
 
@@ -107,13 +107,24 @@ async function deliver(to, text) {
   if (busy) return; if (!text) return box.focus();
   if (text.length > MAX) return say(`That is ${text.length} characters, ${MAX} is the most. Please shorten it.`, true);
   const no = obstacle(to); if (no) return say(no.text, true, no.acts);
-  const name = nameOfTarget(to), was = box.value, R = await working(() => Promise.all(receivers(to).map((r) => post("message", { to: r, text }))));
+  const name = nameOfTarget(to), was = box.value, R = await working(() => (to.count > 1 ? hireTeam(to, text) : Promise.all(receivers(to).map((r) => post("message", { to: r, text })))));
   const good = R.filter((r) => r.ok), bad = R.find((r) => !r.ok);
   if (!good.length) return say(bad ? bad.error || "That did not work." : "Nobody is working there right now.", true, (!bad || bad.canHire) && newFrom(to) ? [["Give it to somebody else", () => deliver(newFrom(to), text)]] : []);
   const left = to.kind === "new" && text === last?.text && (st.data.messages || []).some((m) => last.ids.includes(m.id) && m.state === "waiting") ? last.name : "";
-  last = { ids: good.flatMap((r) => r.ids || []), text, to, name, state: good[0].state, left, missed: R.length - good.length, fresh: good[0].fresh, hired: good[0].state === "delivered" ? (good[0].agentIds || [])[0] : null };
+  last = { ids: good.flatMap((r) => r.ids || []), text, to, name, state: good[0].state, left, missed: (to.count || R.length) - good.length, why: bad && bad.error, fresh: good[0].fresh, hired: good[0].state === "delivered" && !(to.count > 1) ? (good[0].agentIds || [])[0] : null };
   if (st.target && to.id === st.target.id) st.target = null;           // said it: the bar is for the project again
   if (box.value === was) clear(); render();
+}
+// Several new people for one place, one after another, so each free employee is taken once. One task for all of them,
+// or one line each when there are as many lines as people. Stops at the first refusal (most often: too many at work).
+const tasks = (text, n) => { const L = text.split("\n").map((l) => l.replace(/^\s*(?:\d+[.)]|[-*•])\s+/, "").trim()).filter(Boolean); return L.length === n && n > 1 ? L : null; };
+async function hireTeam(to, text) {
+  const each = tasks(text, to.count), R = [];
+  for (let i = 0; i < to.count; i++) {
+    const r = await post("message", { to: { kind: "new", project: to.project, dept: to.dept }, text: each ? each[i] : text }); R.push(r);
+    if (!r.ok) break;
+  }
+  return R;
 }
 const receivers = (to) => (to.kind !== "everyone" ? [to] : floors().filter((p) => !to.project || p === to.project).flatMap((project) => [...new Set(team(project).map((a) => a.dept))].map((dept) => ({ kind: "section", project, dept }))));
 async function working(run) { busy = true; render(); try { return await run(); } finally { busy = false; render(); } }
@@ -125,8 +136,9 @@ async function act(o) {
   if (o.do === "music") { setMix(o.on ? { on: true, music: { on: true } } : { music: { on: false } }); clear(); last = null; return say(o.on ? "Music is on." : "Music is off."); }
   if (o.do === "hire") {
     const own = o.name && staffNamed(o.name); if (own) { clear(); render(); return openStaff(own.id, { project: o.project, task: o.text }); }
-    if (o.text) return deliver({ kind: "new", project: o.project, dept: o.dept, ...(o.name ? { name: o.name } : {}) }, o.text);
-    setTarget({ kind: "new", project: o.project, dept: o.dept, ...(o.name ? { name: o.name } : {}) }); clear(); render(); return box.focus();
+    const to = { kind: "new", project: o.project, dept: o.dept, ...(o.count > 1 ? { count: o.count } : o.name ? { name: o.name } : {}) };
+    if (o.text) return deliver(to, o.text);
+    setTarget(to); clear(); render(); return box.focus();
   }
   const no = hookMissing(); if (no && o.on) return say(no.text, true, no.acts);
   const w = o.who, everyone = w.kind === "everyone", away = people().filter((a) => a.break && (!w.project || projectName(a) === w.project));
@@ -144,6 +156,7 @@ function status() {
   if (!last) return null;
   const list = (st.data.messages || []).filter((m) => last.ids.includes(m.id)), states = list.length ? list.map((m) => m.state) : last.ids.map(() => last.state);
   const n = (s) => states.filter((x) => x === s).length, all = states.length, got = n("delivered") + n("resumed"), t = last.to, name = (list.length === 1 && list[0].toName || last.name).replace(/^Lead$/, "The lead");
+  if (t.count > 1) return teamStatus(list);
   if (got === all) { last.doneAt ||= Date.now(); if (Date.now() - last.doneAt > KEEP_MS) return last = null; }
   const again = newFrom(t) ? [["Give it to somebody else", () => deliver(newFrom(t), last.text)]] : [];
   if (t.kind === "new" || t.kind === "project" && last.state === "delivered") return { text: `${last.fresh === false ? `${name} left the break room and has started on it.` : last.fresh ? `Nobody was free, so ${name} was hired and has started on it.` : `${name} was hired and has started on it.`}${last.left ? ` Your first message still waits for ${last.left}.` : ""}`, acts: last.hired && st.byId[last.hired] ? [[`Message ${name}`, () => writeTo(last.hired)]] : [] };
@@ -157,6 +170,16 @@ function status() {
   if (a && a.break?.state === "on") return { text: `${name} is on a break and gets your message afterwards.` };
   if (a && idle(a)) return { text: `${name} is idle. Your message waits and is read when ${name.replace(/^The lead$/, "the lead")} next works.`, acts: again };
   return { text: `Sent. ${name} gets it at the next step.` };
+}
+
+// Several hired at once: who started, and why the rest did not. A shortfall stays until it is dismissed.
+function teamStatus(list) {
+  const who = list.map((m) => m.toName).filter(Boolean), n = last.ids.length, each = tasks(last.text, last.to.count);
+  if (!last.missed) { last.doneAt ||= Date.now(); if (Date.now() - last.doneAt > KEEP_MS) return last = null; }
+  const names = who.length === n ? `: ${who.slice(0, -1).join(", ")}${n > 1 ? " and " : ""}${who[n - 1]}` : "";
+  const how = n > 1 ? (each ? " Each has one of the lines." : " They all have the same task.") : "";
+  const short = last.missed ? ` ${last.missed} more could not start${last.why ? ": " + last.why : ""}. Send it again later for the rest.` : "";
+  return { text: `${n} of ${last.to.count} started${names}.${how}${short}`, bad: !!last.missed };
 }
 
 // ---------- speech ----------
@@ -213,7 +236,7 @@ function line() {
   if (text && o) {
     const stop = o.do === "message" ? obstacle(o.to) : o.do === "break" && o.on ? hookMissing() : null; if (stop) return { k: "stop", ...stop };
     const plain = t && !obstacle(t) ? [[t.kind === "new" ? "Give this text to somebody" : `Send as typed to ${describe(t).name}`, () => deliver(t, text)]] : [];
-    return { k: "order", text: o.do === "message" ? `${o.label}: “${clip(o.text, 90)}”` : o.do === "hire" ? o.label + (o.text ? `: “${clip(o.text, 90)}”` : ". Next, say what they should do.") : o.label + (o.do === "fire" ? "? You are asked to confirm." : "?"), acts: plain };
+    return { k: "order", text: o.do === "message" ? `${o.label}: “${clip(o.text, 90)}”` : o.do === "hire" ? o.label + (o.text ? `: “${clip(o.text, 90)}”${o.count > 1 ? (tasks(o.text, o.count) ? ", one line each" : ", the same task for each") : ""}` : o.count > 1 ? ". Next, say what they should do: one task for all, or one line each." : ". Next, say what they should do.") : o.label + (o.do === "fire" ? "? You are asked to confirm." : "?"), acts: plain };
   }
   if (text) { const stop = obstacle(t); if (stop) return { k: "stop", ...stop }; }
   if (text && heard) return { k: "heard", text: "Check the words, then press Send.", acts: [auto] };
@@ -227,14 +250,16 @@ function render() {
     ...(l.acts || []).filter(Boolean).map(([name, run, x]) => h("a:" + name, "button", { text: name, cls: x ? "check" : "", attrs: { type: "button", "aria-pressed": x ? String(!!x.on) : null }, click: run })),
     l.shut ? h("shut", "button", { text: "Dismiss", attrs: { type: "button" }, click: () => { last = null; render(); } }) : null] : []);
   strip.hidden = !l;
+  strip.setAttribute("aria-live", l?.k === "order" ? "off" : "polite");        // that line repeats what is typed: not read out at every key
   patch(toBtn, [h("l1", "span", {}, t ? h("to", "small", { text: "To:" }) : null, h("name", "b", { text: d.name })), d.place ? h("l2", "span", { cls: "place", text: d.place }) : null]);
-  const key = t ? [t.kind, t.id, t.project, t.dept].join() : "";
+  const key = t ? [t.kind, t.id, t.project, t.dept, t.count].join() : "";
   if (toBtn.dataset.key !== undefined && toBtn.dataset.key !== key && text) { toBtn.classList.remove("moved"); void toBtn.offsetWidth; toBtn.classList.add("moved"); }      // it changed under a half-written text
   toBtn.dataset.key = key; toBtn.title = `${d.name}${d.place ? ", " + d.place : ""}. Click to choose a project`;
   const wide = box.clientWidth > (document.body.classList.contains("big") ? 460 : 380);
-  box.placeholder = !t ? "Pick a project first" : t.kind === "new" ? (wide ? "What should they do?" : "Their task") : t.kind === "project" ? (wide ? `What should be done in ${d.name}?` : "What should be done?") : `Message ${d.name}`;
+  box.placeholder = !t ? "Pick a project first" : t.kind === "new" ? (t.count > 1 ? (wide ? "One task for all of them, or one line each" : "Their task") : wide ? "What should they do?" : "Their task") : t.kind === "project" ? (wide ? `What should be done in ${d.name}?` : "What should be done?") : `Message ${d.name}`;
   box.classList.toggle("live", !!voice);
   micBtn.setAttribute("aria-pressed", String(!!voice)); micBtn.lastChild.textContent = voice ? "Stop" : "Speak";
+  micBtn.setAttribute("aria-label", voice ? "Stop listening" : "Speak");          // narrow windows hide the word, the icon is hidden from screen readers
   sendBtn.textContent = o ? VERB[o.do] : "Send";
   sendBtn.setAttribute("aria-disabled", String(busy || !text));
 }
@@ -282,11 +307,11 @@ export function initCommand() {
   bar = el("div"); bar.id = "command"; bar.setAttribute("role", "region"); bar.setAttribute("aria-label", "Message your agents");
   strip = el("div", null, "strip"); strip.setAttribute("role", "status"); strip.hidden = true;
   form = el("form"); form.noValidate = true;
-  toBtn = button("to"); toBtn.setAttribute("aria-haspopup", "listbox"); toBtn.setAttribute("aria-expanded", "false");
+  toBtn = button("to"); toBtn.setAttribute("aria-haspopup", "listbox"); toBtn.setAttribute("aria-expanded", "false"); toBtn.setAttribute("aria-controls", "cmdPicker");
   box = el("textarea"); box.rows = 1; box.setAttribute("aria-label", "Message"); box.setAttribute("aria-keyshortcuts", "/"); box.enterKeyHint = "send";
   micBtn = button("mic"); micBtn.innerHTML = MIC; micBtn.append(el("span", "Speak"));
   sendBtn = button("send", "Send"); sendBtn.type = "submit";
-  picker = el("div", null, "picker"); picker.hidden = true;
+  picker = el("div", null, "picker"); picker.hidden = true; picker.id = "cmdPicker";
   search = el("input"); search.type = "text"; search.placeholder = "Find a project"; search.autocomplete = "off"; search.spellcheck = false;
   for (const [k, v] of Object.entries({ role: "combobox", "aria-label": "Project", "aria-expanded": "true", "aria-controls": "cmdList" })) search.setAttribute(k, v);
   list = el("div", null, "list"); list.id = "cmdList"; list.setAttribute("role", "listbox"); list.setAttribute("aria-label", "Project");

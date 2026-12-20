@@ -358,11 +358,14 @@ function fillWho() {
   nameRow();
 }
 const isNew = () => $("hireWho").value === NEW || !freeStaff().length && $("hireWho").value === FREE;
-const nameRow = () => { $("hireNameRow").hidden = !isNew(); };
+const many = () => Math.round(+$("hireMany").value) || 1;
+// a name is for one new person; several come from whoever is free, then new people
+const nameRow = () => { const one = $("hireWho").value === FREE || $("hireWho").value === NEW; $("hireManyRow").hidden = !one; $("hireNameRow").hidden = !isNew() || many() > 1; };
+$("hireMany").addEventListener("input", nameRow);
 $("hireWho").addEventListener("change", () => { const s = freeStaff().find((x) => x.id === $("hireWho").value); if (s) fillDepts(s.dept); nameRow(); });     // they sit in their own section, unless the user says otherwise
 // o: { project, dept } picked beforehand
 export function openHire(o = {}) {
-  $("hireWho").value = FREE; fillHire(o); $("hireErr").textContent = ""; countTask();
+  $("hireWho").value = FREE; $("hireMany").value = "1"; fillHire(o); $("hireErr").textContent = ""; countTask();
   openDlg($("hireDlg"), $("hireProject").disabled ? $("hireCancel") : $("hireTask"));
 }
 $("hireProject").addEventListener("change", () => fillDepts($("hireDept").value));
@@ -374,21 +377,28 @@ $("hireCancel").addEventListener("click", () => closeDlg($("hireDlg")));
 $("hireForm").addEventListener("submit", async (e) => {
   e.preventDefault();
   const d = $("hireDlg"); if (d.dataset.busy) return;
-  const project = $("hireProject").value, dept = $("hireDept").value, task = $("hireTask").value.trim(), who = $("hireWho").value, name = isNew() ? $("hireName").value.trim() : "";
+  const project = $("hireProject").value, dept = $("hireDept").value, task = $("hireTask").value.trim(), who = $("hireWho").value, n = $("hireManyRow").hidden ? 1 : many(), name = isNew() && n === 1 ? $("hireName").value.trim() : "";
   const err = (m, f) => { $("hireErr").textContent = m; if (f) f.focus(); };
   if (!project) return err("Pick a floor.", $("hireProject"));
   if (!DEPTS[dept]) return err("Pick a section.", $("hireDept"));
   if (!task) return err("Write down what should be done.", $("hireTask"));
   if (task.length > 2000) return err("The task is too long (2000 characters at most).", $("hireTask"));
+  if (!(n >= 1 && n <= 6)) return err("How many: 1 to 6. At most 6 hires work at once.", $("hireMany"));
   if (name && !NAME_RE.test(name)) return err("A name may only have letters, digits, spaces and dashes (24 at most).", $("hireName"));
   err("");
   const btns = [$("hireGo"), $("hireCancel")];
   busy(d, true, btns); $("hireGo").textContent = "Starting";
   const body = { project, dept, task }; if (name) body.name = name; if (who === NEW) body.fresh = true; else if (who) body.staff = who;
-  const r = await post("hire", body);
+  // several: one after another, so each free employee is taken once; one line each when there is a line per person
+  const lines = task.split("\n").map((l) => l.replace(/^\s*(?:\d+[.)]|[-*•])\s+/, "").trim()).filter(Boolean), each = n > 1 && lines.length === n ? lines : null, R = [];
+  for (let i = 0; i < n; i++) { const r = await post("hire", { ...body, task: each ? each[i] : task }); R.push(r); if (!r.ok) break; }
   busy(d, false, btns); $("hireGo").textContent = "Start";
-  if (!r.ok) { const why = r.error || "The office refused this. Reload the page and try again."; err(why); fillWho(); return; }
+  const good = R.filter((r) => r.ok), bad = R.find((r) => !r.ok), why = bad && (bad.error || "The office refused this. Reload the page and try again.");
+  if (!good.length) { err(why); fillWho(); return; }
   closeDlg(d); $("hireTask").value = ""; $("hireName").value = ""; countTask();
-  toast(r.fresh ? `${r.name} is new on the staff and starts in ${project}.` : `${r.name} leaves the break room and starts in ${project}.`);
+  const r = good[0];
+  if (n === 1) toast(r.fresh ? `${r.name} is new on the staff and starts in ${project}.` : `${r.name} leaves the break room and starts in ${project}.`);
+  else toast(`${good.length} of ${n} start in ${project}: ${good.map((x) => x.name).join(", ")}.`);
+  if (bad) toast(`${n - good.length} could not start: ${why}`, true);
   markDirty();
 });
