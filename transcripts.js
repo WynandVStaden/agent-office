@@ -11,7 +11,7 @@ let C = null;
 function control() { if (!C) { try { C = require("./control.js"); } catch { C = {}; } } return C || {}; }
 
 // Set by server.js from its flags (configure); the defaults are what the tests use
-const config = { root: path.join(os.homedir(), ".claude", "projects"), session: "", since: 60 * 60e3, private: false, demo: false, start: Date.now(),
+const config = { root: path.join(os.homedir(), ".claude", "projects"), session: "", since: 60 * 60e3, private: false, demo: false, start: Date.now(), pollBytes: 16 * 1024 * 1024,
   // what office.js (or demo.js) knows: breakOf(id, agent|lead) -> null | { state, since, until };
   // office() -> { messages, hooks: { messages } }
   breakOf: null, office: null,
@@ -67,8 +67,10 @@ function activity(name, input) {
 // People need a name, not their task as one. Whoever was not given a name gets one from this list: the same one
 // after a restart, and never one that somebody here already has.
 const NAMES = ("Abel Aisha Alma Amos Anya Arlo Asha Axel Bea Beni Boaz Bodhi Bruno Cara Cato Cora Cyrus Dara Davi Della Dina Edie Eli Elsa Emre Enzo Ezra Faye Felix Flora Freya Gita Greta Hugo Ida Imani Ines Iris Isla Ivy Jago Jonas Jude Kaya Kofi Lars Leo Lila Lola Luca Luna Mabel Maia Marlo Mateo Mina Mira Naledi Nico Nina Noor Odin Olga Omar Oona Orla Oscar Otto Paloma Petra Priya Rafa Ravi Remy Rhea Rio Roma Ruben Runa Saga Selma Senna Silas Skye Stella Suri Talia Tariq Theo Thea Thabo Tomas Uma Una Vera Vito Wilma Xena Yara Yusuf Zane Zara Zola Zuri").split(" ");
+// Only whoever is still in view keeps a name: an office open for days would otherwise run out and number them.
 function nameFor(id) {
-  const taken = new Set(); for (const a of agents.values()) if (a.id !== id) taken.add(a.name);
+  const taken = new Set(), now = Date.now();
+  for (const a of agents.values()) if (a.id !== id && (a.hired || !a.last || now - a.last < Math.max(FORGET_MS, config.since))) taken.add(a.name);
   for (const h of hiredList()) if (h && h.id !== id) taken.add(h.name);
   let n = 7; for (const c of String(id)) n = (n * 31 + c.charCodeAt(0)) >>> 0;
   for (let round = 1; ; round++) for (let i = 0; i < NAMES.length; i++) { const name = NAMES[(n + i) % NAMES.length] + (round > 1 ? " " + round : ""); if (!taken.has(name)) return name; }
@@ -167,15 +169,19 @@ function pollLeads() {
   return changed;
 }
 
-const MAX_READ = 32 * 1024 * 1024;
+// One poll reads at most config.pollBytes over all files (newest first), so a start with many long transcripts
+// is spread over several polls and the page and /events still answer meanwhile. Outside poll() there is no limit.
+const MAX_READ = 32 * 1024 * 1024, MIN_READ = 64 * 1024;
+let budget = Infinity;
 function readTail(file, a, onLine = feed, after = settle, key = file) {
+  if (budget <= 0) return false;
   let st; try { st = fs.statSync(file); } catch { return false; }
   const T = tails.get(key) || { pos: 0, rest: Buffer.alloc(0) }; tails.set(key, T);
   if (st.size <= T.pos || !st.isFile()) return false;
   // a big file is read over several polls; one that cannot be read (gone, no permission) is tried again later
-  const buf = Buffer.alloc(Math.min(st.size - T.pos, MAX_READ)); let n = 0;
+  const buf = Buffer.alloc(Math.min(st.size - T.pos, MAX_READ, Math.max(budget, MIN_READ))); let n = 0;
   try { const fd = fs.openSync(file, "r"); try { n = fs.readSync(fd, buf, 0, buf.length, T.pos); } finally { fs.closeSync(fd); } } catch { return false; }
-  T.pos += n;
+  T.pos += n; budget -= n;
   const all = Buffer.concat([T.rest, buf.subarray(0, n)]), cut = all.lastIndexOf(10);   // whole lines only
   if (cut < 0) { T.rest = all; return false; }
   T.rest = Buffer.from(all.subarray(cut + 1));
@@ -257,13 +263,22 @@ function settle(a, file) {
 let files = [], scanAt = 0;
 function poll() {
   const now = Date.now(); let changed = false;
-  if (now - scanAt > 3000) { scanAt = now; files = transcripts().filter((f) => { if (tails.has(f)) return true; try { return fs.statSync(f).mtimeMs > config.start - config.since; } catch { return false; } }); }
+  if (now - scanAt > 3000) {
+    scanAt = now; const at = new Map();
+    for (const f of transcripts()) { let m = 0; try { m = fs.statSync(f).mtimeMs; } catch { if (!tails.has(f)) continue; } if (tails.has(f) || m > config.start - config.since) at.set(f, m); }
+    files = [...at.keys()].sort((x, y) => at.get(y) - at.get(x));   // newest first: with a read budget, who works now shows first
+  }
+  budget = config.pollBytes > 0 ? config.pollBytes : Infinity;
+  try { changed = pollFiles(); } finally { budget = Infinity; }
+  return changed;
+}
+function pollFiles() {
+  let changed = !config.demo && pollHired();   // hires from the page first, then Claude's own agents
   for (const f of files) {
     const id = path.basename(f, ".jsonl"); let a = agents.get(id);
     if (!a) { let meta = {}; try { meta = JSON.parse(fs.readFileSync(f.replace(/\.jsonl$/, ".meta.json"), "utf8")); } catch { /* none yet */ } if (!meta || typeof meta !== "object") meta = {}; a = blank(id, meta); settle(a, f); agents.set(id, a); changed = true; }
     if (readTail(f, a)) changed = true;
   }
-  if (!config.demo && pollHired()) changed = true;
   if (pollLeads()) changed = true;
   return changed;
 }
